@@ -1,0 +1,211 @@
+import { html, useState, useEffect, useMemo, useRef } from '../../vendor/preact-htm.js';
+import { Icon } from '../icons.js';
+import { state, getRecipe, saveRecipe, saveImage, deleteRecipe, toast, discardImages } from '../store.js';
+import { TopBar, Img, Empty, confirmDialog, goBack } from '../ui.js';
+import { parseIngredient, ingredientToLine, parseDuration, prettyAmount, guessCategory, guessSubcategory } from '../lib/format.js';
+import { stepsFromText, stepsToText, joinWrappedLines, cleanIngredientText, cleanOcrLine } from '../lib/textparse.js';
+import { fileToJpeg } from '../lib/image.js';
+import { go } from '../router.js';
+import { drafts, takeDraft, setDraft } from '../drafts.js';
+import { openViewer } from '../actions.js';
+import { autoRows } from './importPhoto.js';
+
+const blank = () => ({
+  title: '', source: 'manual', source_url: '', hero_image: null, original_photos: [], category: '', subcategory: null,
+  tags: [], servings: '', prep_time: null, cook_time: null, ingredients: [], steps: [], notes: '', is_favorite: false,
+});
+
+export function EditorRoute({ id, isNew, isReview, defaults }) {
+  if (isReview) {
+    const d = takeDraft();
+    if (!d) return html`<main class="view"><${TopBar} /><${Empty} title="Nothing to review">Start again from the + button.</${Empty}></main>`;
+    return html`<${Editor} initial=${d} key=${d._key || 'review'} review />`;
+  }
+  if (isNew) return html`<${Editor} initial=${{ ...blank(), ...defaults }} key="new" />`;
+  const r = getRecipe(id);
+  if (!r) return html`<main class="view"><${TopBar} /><${Empty} title="Recipe not found" /></main>`;
+  return html`<${Editor} initial=${r} key=${id} />`;
+}
+
+function Editor({ initial, review }) {
+  const s = state;
+  const start = useMemo(() => {
+    const r = { ...blank(), ...initial };
+    if (!r.category) {
+      r.category = guessCategory(r, s.categories) || s.categories[0]?.id || '';
+      if (!r.subcategory) r.subcategory = guessSubcategory(r, s.categories.find((c) => c.id === r.category));
+    }
+    return r;
+  }, []);
+  const [r, setR] = useState(start);
+  const [ingText, setIngText] = useState(() => (start.ingredients || []).map(ingredientToLine).join('\n'));
+  const [stepText, setStepText] = useState(() => stepsToText(start.steps));
+  const [photoOpen, setPhotoOpen] = useState(!!review && (start.original_photos || []).length > 0);
+  const [showParsed, setShowParsed] = useState(false);
+  const [tagDraft, setTagDraft] = useState('');
+  const [saving, setSaving] = useState(false);
+  const dirty = useRef(false);
+  const set = (patch) => { dirty.current = true; setR((x) => ({ ...x, ...patch })); };
+
+  const cat = s.categories.find((c) => c.id === r.category);
+  const parsed = useMemo(() => ingText.split('\n').map((l) => l.trim()).filter(Boolean).map(parseIngredient).filter(Boolean), [ingText]);
+  const steps = useMemo(() => stepsFromText(stepText), [stepText]);
+  const allTags = useMemo(() => {
+    const m = new Map();
+    s.recipes.forEach((x) => (x.tags || []).forEach((t) => t !== 'sample' && m.set(t, (m.get(t) || 0) + 1)));
+    ['vegetarian', 'vegan', 'quick', 'holiday', 'family favorite', 'make-ahead', 'weeknight'].forEach((t) => m.set(t, (m.get(t) || 0)));
+    const site = (initial._suggestedTags || []).filter((t) => !m.has(t));
+    return [...site, ...[...m.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t)];
+  }, []);
+  const suggestions = allTags.filter((t) => !r.tags.includes(t) && (!tagDraft || t.includes(tagDraft.toLowerCase()))).slice(0, 8);
+  const photos = r.original_photos || [];
+  const queueLeft = review && drafts.queueTotal > 1 ? drafts.queue.length : 0;
+
+  const addTag = (t) => {
+    t = t.trim().toLowerCase().replace(/^#/, '');
+    if (t && !r.tags.includes(t)) set({ tags: [...r.tags, t] });
+    setTagDraft('');
+  };
+
+  const pickHero = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    const blob = await fileToJpeg(f, 1400, 0.85);
+    set({ hero_image: await saveImage(blob) });
+  };
+
+  const save = async () => {
+    if (!r.title.trim()) { toast('Give it a title first'); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    setSaving(true);
+    try {
+      const rec = {
+        ...r,
+        title: r.title.trim(),
+        tags: tagDraft.trim() ? [...new Set([...r.tags, tagDraft.trim().toLowerCase()])] : r.tags,
+        ingredients: parsed,
+        steps,
+        prep_time: parseDuration(r.prep_time),
+        cook_time: parseDuration(r.cook_time),
+      };
+      delete rec._key; delete rec._suggestedTags; delete rec._keywords;
+      const saved = await saveRecipe(rec);
+      dirty.current = false;
+      if (review && drafts.queue.length && drafts.onNext) {
+        toast(`Saved “${saved.title}”`);
+        drafts.onNext();
+        return;
+      }
+      setDraft(null);
+      toast(review ? 'Saved to your recipe box' : 'Saved');
+      go(`/r/${saved.id}`, { replace: true });
+    } finally { setSaving(false); }
+  };
+
+  const cancel = async () => {
+    if (dirty.current || review) {
+      const ok = await confirmDialog({ title: review ? 'Discard this recipe?' : 'Discard changes?', message: review ? 'Nothing has been saved yet.' : 'Your edits will be lost.', confirm: 'Discard', danger: true });
+      if (!ok) return;
+    }
+    if (review) await discardImages([r.hero_image, ...(r.original_photos || [])]);
+    if (review && drafts.queue.length && drafts.onNext) { drafts.onNext(); return; }
+    setDraft(null);
+    goBack('/');
+  };
+  const skipRecipe = async () => { await discardImages([r.hero_image, ...(r.original_photos || [])]); if (drafts.onNext) drafts.onNext(); };
+
+  return html`<main class="view no-tabs">
+    <${TopBar} left=${html`<button class="text-btn" onClick=${cancel}>Cancel</button>`} title=${review ? 'Review recipe' : initial.id ? 'Edit recipe' : 'New recipe'}
+      sub=${queueLeft ? `${drafts.queueTotal - drafts.queue.length} of ${drafts.queueTotal}` : null}
+      right=${html`<button class="text-btn" onClick=${save} disabled=${saving}>Save</button>`} />
+
+    ${photos.length > 0 && html`<div class=${'editor-photo ' + (photoOpen ? 'open' : 'collapsed')} onClick=${() => setPhotoOpen(!photoOpen)}>
+      <${Img} src=${photos[0]} alt="Original" />
+      <div class="ep-bar">
+        <button onClick=${(e) => { e.stopPropagation(); openViewer(photos, 0); }}><${Icon} name="expand" size=${14} /> Full screen</button>
+        <button onClick=${(e) => { e.stopPropagation(); setPhotoOpen(!photoOpen); }}><${Icon} name=${photoOpen ? 'minus' : 'eye'} size=${14} /> ${photoOpen ? 'Shrink' : 'Compare'}</button>
+      </div>
+    </div>`}
+
+    ${review && html`<p class="hint" style="margin:0 2px 14px">Check everything against the original, fix anything that came through wrong, then save.${queueLeft ? html` <button class="text-btn" style="padding:4px" onClick=${skipRecipe}>Skip this one</button>` : ''}</p>`}
+
+    <label class="field"><span class="label">Title</span>
+      <textarea class="input" rows=${autoRows(r.title, 26)} style="font-family:var(--display);font-size:21px;font-weight:600;resize:none;field-sizing:content" value=${r.title} onInput=${(e) => set({ title: e.target.value })} placeholder="Grandma's apple cake" />
+    </label>
+
+    <div class="grid-2">
+      <label class="field"><span class="label">Category</span>
+        <select class="input" value=${r.category} onChange=${(e) => set({ category: e.target.value, subcategory: null })}>
+          ${s.categories.map((c) => html`<option value=${c.id}>${c.name}</option>`)}
+        </select>
+      </label>
+      <label class="field"><span class="label">Subcategory</span>
+        <select class="input" value=${r.subcategory || ''} onChange=${(e) => set({ subcategory: e.target.value || null })} disabled=${!cat?.subcategories?.length}>
+          <option value="">${cat?.subcategories?.length ? '— none —' : 'None yet'}</option>
+          ${(cat?.subcategories || []).map((x) => html`<option value=${x.id}>${x.name}</option>`)}
+        </select>
+      </label>
+    </div>
+
+    <div class="field"><span class="label">Tags</span>
+      <div class="tag-input">
+        ${r.tags.map((t) => html`<span class="tag removable">${t}<button aria-label=${'Remove ' + t} onClick=${() => set({ tags: r.tags.filter((x) => x !== t) })}><${Icon} name="x" size=${14} /></button></span>`)}
+        <input value=${tagDraft} placeholder=${r.tags.length ? 'Add…' : 'vegetarian, quick, holiday…'} enterkeyhint="done"
+          onInput=${(e) => { const v = e.target.value; if (/,/.test(v)) { v.split(',').slice(0, -1).forEach(addTag); setTagDraft(v.split(',').pop()); } else setTagDraft(v); }}
+          onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); addTag(tagDraft); } if (e.key === 'Backspace' && !tagDraft && r.tags.length) set({ tags: r.tags.slice(0, -1) }); }} />
+      </div>
+      ${suggestions.length > 0 && html`<div class="tag-suggest">${suggestions.map((t) => html`<button onClick=${() => addTag(t)}>+ ${t}</button>`)}</div>`}
+    </div>
+
+    <div class="grid-3">
+      <label class="field"><span class="label">Serves</span><input class="input" value=${r.servings} onInput=${(e) => set({ servings: e.target.value })} placeholder="4" /></label>
+      <label class="field"><span class="label">Prep <small>min</small></span><input class="input" inputmode="text" value=${r.prep_time ?? ''} onInput=${(e) => set({ prep_time: e.target.value })} placeholder="15" /></label>
+      <label class="field"><span class="label">Cook <small>min</small></span><input class="input" inputmode="text" value=${r.cook_time ?? ''} onInput=${(e) => set({ cook_time: e.target.value })} placeholder="1 hr 10 min" /></label>
+    </div>
+
+    <div class="field"><span class="label">Ingredients <small>one per line · end a line with “:” for a section</small></span>
+      <textarea class="textarea" style="min-height:180px" value=${ingText} onInput=${(e) => { dirty.current = true; setIngText(e.target.value); }} placeholder=${'2 cups flour\n1 tsp baking soda\n3 ripe bananas, mashed'} autocapitalize="off" />
+      <div class="tools">
+        <button onClick=${() => setShowParsed(!showParsed)}><${Icon} name="eye" size=${14} /> ${showParsed ? 'Hide' : 'Check'} how amounts were read</button>
+        <button onClick=${() => { setIngText(cleanIngredientText(ingText)); toast('Tidied fractions, bullets and common scan errors'); }}><${Icon} name="wand" size=${14} /> Tidy up</button>
+      </div>
+      ${showParsed && html`<div class="ing-preview card" style="margin-top:8px;padding:12px">${parsed.map((p) => p.heading
+        ? html`<div><span class="h">${p.item}</span></div>`
+        : html`<div><span class="a">${prettyAmount(p.amount) || '—'}</span><span class="u">${p.unit || ''}</span><span class="i">${p.item}</span></div>`)}</div>`}
+    </div>
+
+    <div class="field"><span class="label">Steps <small>blank line between steps</small></span>
+      <textarea class="textarea" style="min-height:220px" value=${stepText} onInput=${(e) => { dirty.current = true; setStepText(e.target.value); }} placeholder=${'Heat the oven to 350°F.\n\nMix the dry ingredients…'} />
+      <div class="tools">
+        <button onClick=${() => { setStepText(joinWrappedLines(stepText)); toast('Joined broken lines into steps'); }}><${Icon} name="merge" size=${14} /> Join broken lines</button>
+        <button onClick=${() => setStepText(stepText.split('\n').map(cleanOcrLine).join('\n'))}><${Icon} name="wand" size=${14} /> Tidy up</button>
+        <span class="hint" style="margin:6px 0 0">${steps.length} step${steps.length === 1 ? '' : 's'}</span>
+      </div>
+    </div>
+
+    <label class="field"><span class="label">Notes</span>
+      <textarea class="textarea" style="min-height:80px" value=${r.notes} onInput=${(e) => set({ notes: e.target.value })} placeholder="Substitutions, who loved it, what to try next time…" />
+    </label>
+
+    <div class="field"><span class="label">Photo</span>
+      <div style="display:flex;gap:12px;align-items:center">
+        <div style="width:92px;height:92px;border-radius:16px;overflow:hidden;background:var(--bg-2);flex:none">${r.hero_image && html`<${Img} src=${r.hero_image} class="cover" />`}</div>
+        <div style="display:flex;flex-direction:column;gap:8px;flex:1">
+          <label class="btn small ghost"><${Icon} name="image" size=${16} /> ${r.hero_image ? 'Change photo' : 'Add a photo'}<input type="file" accept="image/*" hidden onChange=${pickHero} /></label>
+          ${r.hero_image && html`<button class="btn small ghost" onClick=${() => set({ hero_image: null })}>Remove</button>`}
+          ${!r.hero_image && photos.length > 0 && html`<button class="btn small ghost" onClick=${() => set({ hero_image: photos[0] })}>Use the scan</button>`}
+        </div>
+      </div>
+      ${!r.hero_image && html`<p class="hint">No photo? A little illustration will stand in.</p>`}
+    </div>
+
+    <label class="field"><span class="label">Source link <small>optional</small></span>
+      <input class="input" type="url" value=${r.source_url} onInput=${(e) => set({ source_url: e.target.value })} placeholder="https://…" autocapitalize="off" />
+    </label>
+
+    <div class="editor-actions">
+      <button class="btn ghost" onClick=${cancel}>Cancel</button>
+      <button class="btn primary" onClick=${save} disabled=${saving}><${Icon} name="check" /> ${queueLeft ? 'Save & next' : 'Save recipe'}</button>
+    </div>
+  </main>`;
+}

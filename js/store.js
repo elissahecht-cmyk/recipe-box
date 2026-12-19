@@ -1,0 +1,208 @@
+// Local-only storage. Everything lives in this browser's IndexedDB on your device.
+//   recipes  – one record per recipe (images referenced by id)
+//   images   – photo blobs (hero images, original scans)
+//   meta     – categories, settings
+import { useEffect, useReducer } from '../vendor/preact-htm.js';
+import { DEFAULT_CATEGORIES, SAMPLE_RECIPES } from './defaults.js';
+
+const DB_NAME = 'recipe-box';
+let dbp;
+function db() {
+  if (!dbp) {
+    dbp = new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const d = req.result;
+        d.createObjectStore('recipes', { keyPath: 'id' });
+        d.createObjectStore('images', { keyPath: 'id' });
+        d.createObjectStore('meta', { keyPath: 'key' });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  return dbp;
+}
+function tx(storeName, mode, fn) {
+  return db().then((d) => new Promise((resolve, reject) => {
+    const t = d.transaction(storeName, mode);
+    const s = t.objectStore(storeName);
+    let result;
+    const r = fn(s);
+    if (r && 'onsuccess' in r) r.onsuccess = () => { result = r.result; };
+    t.oncomplete = () => resolve(result);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error || new Error('Transaction aborted'));
+  }));
+}
+const idb = {
+  all: (s) => tx(s, 'readonly', (st) => st.getAll()),
+  get: (s, k) => tx(s, 'readonly', (st) => st.get(k)),
+  put: (s, v) => tx(s, 'readwrite', (st) => st.put(v)),
+  del: (s, k) => tx(s, 'readwrite', (st) => st.delete(k)),
+  clear: (s) => tx(s, 'readwrite', (st) => st.clear()),
+};
+
+// ---------- reactive state ----------
+export const state = {
+  ready: false,
+  recipes: [],
+  categories: [],
+  settings: { theme: 'auto', paper: 'letter', samplesLoaded: false, lastBackup: null, dismissedSampleBanner: false },
+  selecting: false,
+  selection: new Set(),
+  toast: null,
+};
+const listeners = new Set();
+export function emit() { listeners.forEach((l) => l()); }
+export function setState(patch) { Object.assign(state, patch); emit(); }
+export function useStore() {
+  const [, force] = useReducer((x) => x + 1, 0);
+  useEffect(() => {
+    listeners.add(force);
+    force(); // catch any change that happened before we subscribed
+    return () => listeners.delete(force);
+  }, []);
+  return state;
+}
+
+export function uid(prefix = 'r') {
+  return prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+}
+
+export async function init() {
+  const [recipes, cats, settings] = await Promise.all([idb.all('recipes'), idb.get('meta', 'categories'), idb.get('meta', 'settings')]);
+  let categories = cats?.value;
+  let s = { ...state.settings, ...(settings?.value || {}) };
+  if (!categories) {
+    categories = DEFAULT_CATEGORIES;
+    await idb.put('meta', { key: 'categories', value: categories });
+  }
+  let list = recipes;
+  if (!s.samplesLoaded) {
+    for (const r of SAMPLE_RECIPES) await idb.put('recipes', r);
+    list = [...recipes, ...SAMPLE_RECIPES];
+    s.samplesLoaded = true;
+    await idb.put('meta', { key: 'settings', value: s });
+  }
+  setState({ recipes: list, categories, settings: s, ready: true });
+  // Ask the browser to keep our storage even when space runs low.
+  try { navigator.storage?.persist?.(); } catch {}
+}
+
+// ---------- recipes ----------
+export function getRecipe(id) { return state.recipes.find((r) => r.id === id); }
+
+export async function saveRecipe(r) {
+  const now = new Date().toISOString();
+  const rec = { ...r, updated_at: now, date_added: r.date_added || now };
+  if (!rec.id) rec.id = uid('r');
+  await idb.put('recipes', rec);
+  const others = state.recipes.filter((x) => x.id !== rec.id);
+  setState({ recipes: [...others, rec] });
+  return rec;
+}
+
+export async function deleteRecipe(id) {
+  const r = getRecipe(id);
+  await idb.del('recipes', id);
+  if (r) for (const img of [r.hero_image, ...(r.original_photos || [])]) if (isLocalImage(img) && !imageInUse(img, id)) await deleteImage(img);
+  state.selection.delete(id);
+  setState({ recipes: state.recipes.filter((x) => x.id !== id) });
+}
+
+function imageInUse(imgId, exceptRecipeId) {
+  return state.recipes.some((r) => r.id !== exceptRecipeId && (r.hero_image === imgId || (r.original_photos || []).includes(imgId)));
+}
+
+export async function toggleFavorite(id) {
+  const r = getRecipe(id);
+  if (!r) return;
+  const rec = { ...r, is_favorite: !r.is_favorite };
+  await idb.put('recipes', rec);
+  setState({ recipes: state.recipes.map((x) => (x.id === id ? rec : x)) });
+  return rec.is_favorite;
+}
+
+export async function removeSamples() {
+  const ids = state.recipes.filter((r) => r.id.startsWith('sample-')).map((r) => r.id);
+  for (const id of ids) await idb.del('recipes', id);
+  ids.forEach((id) => state.selection.delete(id));
+  setState({ recipes: state.recipes.filter((r) => !ids.includes(r.id)) });
+  return ids.length;
+}
+
+// ---------- categories & settings ----------
+export async function saveCategories(categories) {
+  await idb.put('meta', { key: 'categories', value: categories });
+  setState({ categories });
+}
+export async function saveSettings(patch) {
+  const settings = { ...state.settings, ...patch };
+  await idb.put('meta', { key: 'settings', value: settings });
+  setState({ settings });
+}
+export function getCategory(id) { return state.categories.find((c) => c.id === id); }
+
+// Move every recipe in a category (or subcategory) somewhere else.
+export async function reassignRecipes(fromCat, fromSub, toCat, toSub) {
+  const changed = [];
+  for (const r of state.recipes) {
+    if (r.category === fromCat && (fromSub == null || r.subcategory === fromSub)) {
+      const rec = { ...r, category: toCat, subcategory: toSub ?? null };
+      await idb.put('recipes', rec);
+      changed.push(rec);
+    }
+  }
+  const map = new Map(changed.map((r) => [r.id, r]));
+  setState({ recipes: state.recipes.map((r) => map.get(r.id) || r) });
+}
+
+// ---------- images ----------
+const urlCache = new Map();
+export function isLocalImage(ref) { return typeof ref === 'string' && ref.startsWith('img-'); }
+export async function saveImage(blob) {
+  const id = uid('img');
+  await idb.put('images', { id, blob, type: blob.type });
+  return id;
+}
+// Delete photos from a draft that was thrown away (if no saved recipe uses them).
+export async function discardImages(refs) {
+  for (const id of refs || []) if (isLocalImage(id) && !imageInUse(id, null)) await deleteImage(id);
+}
+export async function getImageBlob(id) { return (await idb.get('images', id))?.blob || null; }
+export async function deleteImage(id) {
+  await idb.del('images', id);
+  const u = urlCache.get(id);
+  if (u) { URL.revokeObjectURL(u); urlCache.delete(id); }
+}
+export async function imageURL(ref) {
+  if (!ref) return null;
+  if (!isLocalImage(ref)) return ref; // remote URL or data: URL
+  if (urlCache.has(ref)) return urlCache.get(ref);
+  const blob = await getImageBlob(ref);
+  if (!blob) return null;
+  const u = URL.createObjectURL(blob);
+  urlCache.set(ref, u);
+  return u;
+}
+export function cachedImageURL(ref) {
+  if (!ref) return null;
+  if (!isLocalImage(ref)) return ref;
+  return urlCache.get(ref) || null;
+}
+
+// ---------- backup ----------
+export async function wipeAll() {
+  await idb.clear('recipes'); await idb.clear('images');
+  setState({ recipes: [] });
+}
+export const rawDB = idb;
+
+// ---------- toasts ----------
+let toastTimer;
+export function toast(message, opts = {}) {
+  clearTimeout(toastTimer);
+  setState({ toast: { message, ...opts, key: Math.random() } });
+  toastTimer = setTimeout(() => setState({ toast: null }), opts.duration || 2600);
+}

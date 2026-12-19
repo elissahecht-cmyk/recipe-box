@@ -1,1 +1,110 @@
-# recipe-box
+# Recipe Box
+
+A personal recipe app for your phone. It installs to your iPhone home screen and works like a normal app. Your recipes stay on your phone: there's no account, no cloud, and nothing is uploaded.
+
+---
+
+## 1. Put it on your iPhone
+
+An iPhone will only install a web app that comes from a secure (`https://`) address. So the app's files need to sit on a free web host first.
+
+**The host stores only the app's code. Your recipes never go there.** They are saved inside the app on your phone.
+
+### Easiest: Netlify Drop (free, about 2 minutes, done on a computer)
+1. Go to **app.netlify.com/drop** and make a free account.
+2. Drag the whole `recipe-box` folder onto the page.
+3. Netlify gives you an address like `https://something-funny.netlify.app`. You can rename it in Site settings.
+
+### Or: GitHub Pages (free)
+1. Make a new GitHub repository and upload everything in this folder.
+2. Open **Settings → Pages**, choose your main branch and the root folder, then save.
+3. Your app will be at `https://YOUR-NAME.github.io/REPO-NAME/`.
+
+(Cloudflare Pages works the same way. Any static host that serves HTTPS will do.)
+
+### Then, on the iPhone
+1. Open your app's address in **Safari** (it must be Safari).
+2. Tap **Share** (the square with an arrow), then **Add to Home Screen**, then **Add**.
+3. Always open Recipe Box from the home-screen icon from now on.
+
+After the first launch it works offline, including reading photos and making PDFs.
+
+## 2. Running it on a computer (optional)
+
+You need [Node.js](https://nodejs.org) 18 or newer. In this folder, run:
+
+```
+node server.mjs
+```
+
+Then open **http://localhost:8080**.
+
+Bonus: when the app runs from this little server, **adding a recipe from a link works on any website**. The server fetches that one page for you. It contacts only the site you asked for, and it stores and logs nothing.
+
+## 3. Where your recipes are stored
+
+- Recipes, photos, categories and favorites live in the app's private storage on your device (the browser's *IndexedDB*). Nothing is sent anywhere.
+- The home-screen app has **its own storage**, separate from Safari's. Recipes you add while using the address in a normal Safari tab won't show up in the home-screen app, and the reverse is true too.
+- **Deleting the app from your home screen deletes your recipes.** So does clearing Safari's website data. Make backups:
+  - Go to **More → Backup & restore → Create backup**, then **Save backup file**. Save it to iCloud Drive or Files, or email it to yourself.
+  - To restore, choose **Choose backup file**. You can add the backup to what's already there (the newer copy of each recipe wins) or replace everything.
+  - The Home screen gently reminds you if you haven't backed up in a month.
+
+## 4. Adding recipes
+
+Tap the big **+** button.
+
+| How | What happens |
+|---|---|
+| **From a website** | Paste a link. The app reads the recipe card that recipe sites build into their pages (schema.org), or falls back to the page's own headings. You get an editable form before anything is saved. |
+| **Snap a photo** | Take a picture of a cookbook page, card or clipping. The app straightens it, evens out the lighting, boosts contrast, then reads the text **on your phone**. You can rotate and crop, and add more pages if a recipe continues on the back. |
+| **From photos or a PDF** | The same, using pictures from your camera roll or a PDF. A PDF that has real text is read directly, with no scanning needed. Scanned PDFs are read with OCR. For a PDF of many recipes, choose **One recipe per page** and review them one by one. |
+| **Type it in** | A plain form. |
+
+**After a scan** you get the *Sort the text* screen. Each line is already labelled Title, Ingredient, Step, Note or Skip. Tap a label to fix one, edit the text in place, or join a line onto the one above. The **⋯** menu can mark everything from a line down as Steps. Then you check the recipe form, with the original photo pinned at the top for comparison. The photo always stays attached to the recipe: tap **Original** on the recipe to see it full-screen, and pinch to zoom.
+
+### Websites that block importing (most of them, on iPhone)
+
+Browsers don't let one website's page read another website's page. Most recipe sites block it, so a pasted link often can't be read directly on an iPhone. Two private ways round it (neither uses any outside service):
+
+1. **Recipe Grabber bookmark (recommended).** Set it up once from **More → Recipe Grabber for websites**. Then, on any recipe page in Safari, tap the bookmark, then the orange bar. The recipe is copied; in Recipe Box tap **+ → From a website → Paste**.
+2. **Copy the text.** In Safari use **Reader** view, select all, copy, and paste into the app. You'll sort the lines just like after a scan.
+
+## 5. Everyday use
+
+- **Categories:** start with Soups, Salads, Bean Dishes, Mains, Sides, Breads, Breakfast, Desserts, Drinks, and Sauces & Dressings. Each one has subcategories. Change them in **More → Categories**: add, rename, recolor, re-icon, reorder or delete.
+- **Tags** like *vegetarian*, *quick* or *holiday* can go on any recipe. Tap a tag to see everything with it.
+- **Favorites:** tap the heart. Favorites float to the top of every list, get a heart badge, and have their own tab.
+- **Search** looks through titles, ingredients and tags.
+- **Cook mode:** tap **Start cooking**. You get big text, the screen stays on, and you can tick off ingredients and steps as you go. The **–/+** next to Ingredients scales the amounts.
+
+## 6. Printing and PDFs
+
+- **One recipe:** tap the printer icon on a recipe. You get a clean one-page PDF. The text shrinks slightly if needed to fit on one page.
+- **Any mix of recipes:** tap **Select** on any list and tick recipes. Your picks stay ticked while you move between categories and search. Then tap **Cookbook**.
+- **One tap:** go to **More → Make a cookbook** for a category, a subcategory, your favorites or everything.
+- Cookbooks get a cover you title yourself, a table of contents with page numbers, and recipes grouped by category. Optional divider pages start each category.
+- The layout uses a serif font on white paper with wide margins and ingredients beside the steps. You can leave out photos to save ink, and choose Letter or A4.
+- On iPhone, tap **Share, save or print**, then **Print** or **Save to Files**.
+
+## 7. Privacy, in one paragraph
+
+No accounts. No analytics. No fonts or scripts from other websites: every library, font and the OCR engine with its English language data is inside this folder. The only time the app touches the internet is when you add a recipe from a link. Then it contacts **only that website**, and possibly that site's own image address for the photo. If that site won't share its photo, the recipe keeps a link to it, which shows only while you're online, and you can add your own photo any time.
+
+## 8. Good to know
+
+- **Updates:** after you upload a new version to your host, open the app twice. The first launch fetches the update in the background and the second one uses it.
+- **Keep-screen-on** in cook mode needs iOS 16.4 or newer. Older iOS versions had a bug in home-screen apps that Apple fixed in iOS 18.4. If the badge says the screen may dim, set **Settings → Display & Brightness → Auto-Lock** to a longer time while you cook.
+- **OCR** reads printed English well. Handwriting and fancy script fonts come through poorly, so plan to fix those by hand.
+- **Photos taken at a steep angle:** the app straightens tilted pages and fixes uneven lighting, but it doesn't flatten a page shot strongly from the side. Use **Crop**, and hold the phone roughly square to the page.
+
+## What's in this folder
+
+```
+index.html, manifest.webmanifest, sw.js   the app shell, install info, offline support
+css/  js/                                 the app itself (no build step)
+fonts/                                    Fraunces, Figtree, Source Serif 4 (Open Font License)
+icons/                                    home-screen icons
+vendor/                                   Preact + htm, Tesseract.js (OCR), pdf.js, pdf-lib (all open source)
+server.mjs                                optional local server for your computer
+```
