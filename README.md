@@ -135,16 +135,45 @@ It uses **your own free Firebase project**, a Google service. Firebase is the on
 - **Photos** are compressed before upload, to at most 1600 px. A typical photo is 150–350 KB. Your device keeps its full-size copy.
 - **Open counts** are kept per device and added together, so two devices never overwrite each other's counts.
 
-### Setting it up (once, about 10 minutes, on a computer)
+### Setting it up
 
-1. Go to **console.firebase.google.com** and sign in with a Google account. Click **Create a project**, call it `recipe-box`, turn **off** Google Analytics, and create it.
-2. In the left menu, open **Firestore Database** (under *Build* or *Databases*). Click **Create database**, pick a location near you (for example `us-west1`), choose **production mode**, and create it.
-3. In Firestore, open the **Rules** tab. Replace everything there with the contents of `firestore.rules` from this folder, then click **Publish**. These rules let only your sync key read or write your data, and stop an older copy overwriting a newer one.
-4. In the left menu, open **Authentication**, click **Get started**, then **Sign-in method → Email/Password**. Turn on the first switch, then **Save**. (The app uses this behind the scenes for the sync key. No emails are sent.)
-5. Click the gear next to *Project Overview*, then **Project settings**. Under **Your apps**, click the web icon `</>`, name it `Recipe Box`, and click **Register app**. Skip Firebase Hosting. Copy the `firebaseConfig = { … }` block it shows into `js/firebase-config.js`, and publish the update.
-6. On the device that has your recipes (on iPhone, the **home-screen app**), go to **More → Sync between devices → Start syncing from this device**. It shows how many recipes were on the device before and how many are in the synced box after, so you can check nothing was dropped. It then shows your sync key.
-7. On each other device, go to **More → Sync between devices**, enter the key, and tap **Connect this device**.
-8. Optional: once all your devices are connected, go to **Authentication → Settings → User actions** and untick **Enable create (sign-up)**. Then nobody else can create a box in your project. Your devices keep working.
+**Part 1: make your free database (about 10 minutes, on a computer)**
+
+1. Go to **console.firebase.google.com** and sign in with your Google account.
+2. Click **Create a project**. Name it `recipe-box`. When it asks about Google Analytics, switch it **off**. Click **Create project**, then **Continue**.
+3. In the menu on the left, click **Firestore Database** (if you don't see it, click **Build** first). Click **Create database**, then **Next**, choose **Start in production mode**, and click **Create**.
+4. Click the **Rules** tab. Delete everything in the box, paste in the rules below, and click **Publish**.
+5. In the menu on the left, click **Authentication**, then **Get started**. Click **Email/Password**, turn on the top switch, and click **Save**.
+6. Click the gear ⚙ at the top left, then **Project settings**. Scroll down and click the **</>** button. Type `Recipe Box` and click **Register app**.
+7. You'll see some code that starts with `const firebaseConfig = {`. Copy that block into `js/firebase-config.js` (or send it to whoever looks after your copy of the app) and publish the update.
+
+The rules for step 4:
+
+```
+rules_version = '2';
+// Recipe Box: each sync key's data lives under users/{its id} and only that key can read or write it.
+// An older copy of a recipe (or of the category list) can never overwrite a newer one.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/{coll}/{docId} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && coll in ['recipes', 'images', 'meta', 'opens', 'history'];
+      allow update: if request.auth != null && request.auth.uid == uid
+        && (!('_mtime' in resource.data) || request.resource.data._mtime >= resource.data._mtime);
+      // only unused photos are ever removed; recipes are never hard-deleted
+      allow delete: if request.auth != null && request.auth.uid == uid && coll == 'images';
+    }
+  }
+}
+```
+
+**Part 2: turn sync on**
+
+1. On your iPhone, open Recipe Box **from your home screen**. Go to **More → Sync between devices → Start syncing from this device**. Copy the sync key it shows into Notes.
+2. On your computer, open the app, go to **More → Sync between devices**, type the key, and click **Connect this device**.
+
+That's it. Any other device joins the same way, with the same key.
 
 ### Free plan (Spark) limits, and when you'd reach them
 
