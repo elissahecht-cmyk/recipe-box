@@ -9,6 +9,8 @@ import { EditorRoute } from './views/editor.js';
 import { UrlImport } from './views/importUrl.js';
 import { PhotoImport, LineSorter, pickFiles } from './views/importPhoto.js';
 import { CameraView } from './views/camera.js';
+import { QueueView } from './views/importQueue.js';
+import { loadQueue, runQueue } from './lib/queue.js';
 import { More, CategoriesManager, BackupView, ExportPresets, AboutView, SelectionView } from './views/more.js';
 import { ExportSheet } from './views/exportSheet.js';
 import { PrintButton } from './views/printButton.js';
@@ -52,7 +54,7 @@ function SelectionBar() {
 }
 
 const ADD_OPTIONS = [
-  { key: 'url', icon: 'link', c: '#4A88C4', title: 'From a website', sub: 'Paste a link — title, photo, ingredients and steps come in for you' },
+  { key: 'url', icon: 'link', c: '#4A88C4', title: 'From a website', sub: 'Paste one link or a whole list — title, photo, ingredients and steps come in for you' },
   { key: 'camera', icon: 'camera', c: '#E0694B', title: 'Snap a photo', sub: 'Cookbook page, index card or clipping — read right on your phone' },
   { key: 'library', icon: 'image', c: '#5FA05C', title: 'From photos or a PDF', sub: 'Pick pictures from your camera roll, or a PDF of recipes' },
   { key: 'manual', icon: 'pencil', c: '#D9A520', title: 'Type it in', sub: 'A simple form, from scratch' },
@@ -93,7 +95,7 @@ function Screen({ route }) {
     case 'favorites': return html`<${FavoritesView} />`;
     case 'search': return html`<${SearchView} />`;
     case 'selection': return html`<${SelectionView} />`;
-    case 'add': return b === 'url' ? html`<${UrlImport} />` : b === 'sort' ? html`<${LineSorter} />` : b === 'camera' ? html`<${CameraView} />` : html`<${PhotoImport} />`;
+    case 'add': return b === 'url' ? html`<${UrlImport} />` : b === 'sort' ? html`<${LineSorter} />` : b === 'camera' ? html`<${CameraView} />` : b === 'queue' ? html`<${QueueView} />` : html`<${PhotoImport} />`;
     case 'more':
       if (b === 'categories') return html`<${CategoriesManager} />`;
       if (b === 'backup') return html`<${BackupView} />`;
@@ -137,7 +139,7 @@ function App() {
 
 applyTheme('auto');
 render(html`<${App} />`, document.getElementById('app'));
-init().catch((e) => {
+init().then(() => loadQueue()).then((q) => { if (q.some((it) => it.status === 'pending')) runQueue(); }).catch((e) => {
   console.error(e);
   document.getElementById('app').innerHTML = `<div style="padding:40px;font-family:sans-serif"><h2>Couldn't open storage</h2><p>${e.message}</p><p>If you're in a private browsing window, open the app in a normal window.</p></div>`;
 });

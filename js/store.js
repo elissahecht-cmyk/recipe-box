@@ -51,6 +51,7 @@ export const state = {
   settings: { theme: 'auto', paper: 'letter', samplesLoaded: false, lastBackup: null, dismissedSampleBanner: false },
   selecting: false,
   selection: new Set(),
+  importQueue: [],
   toast: null,
 };
 const listeners = new Set();

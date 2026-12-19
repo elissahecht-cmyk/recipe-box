@@ -8,6 +8,9 @@ import { parseRecipeHtml } from '../lib/webrecipe.js';
 import { fetchPage, keepImage, BlockedError, hasLocalProxy } from '../lib/fetching.js';
 import { classifyText } from '../lib/textparse.js';
 import { domainOf } from '../lib/format.js';
+import { useStore } from '../store.js';
+import { BulkUrlForm } from './importQueue.js';
+import { loadQueue, findUrls, queueCounts } from '../lib/queue.js';
 
 // Bookmark you run on a recipe page in Safari. It copies a trimmed copy of the
 // page (only the page you're on) so you can paste it into the app.
@@ -29,6 +32,8 @@ export function sendTextToSorter(text, extra = {}) {
 }
 
 export function UrlImport() {
+  const st = useStore();
+  const [mode, setMode] = useState(() => (location.hash.includes('many') ? 'many' : 'one'));
   const [url, setUrl] = useState('');
   const [paste, setPaste] = useState('');
   const [busy, setBusy] = useState(null);
@@ -38,6 +43,7 @@ export function UrlImport() {
   const inputRef = useRef();
   useEffect(() => {
     clearQueue();
+    loadQueue();
     hasLocalProxy().then(setProxy);
     setTimeout(() => inputRef.current?.focus(), 300);
   }, []);
@@ -80,6 +86,8 @@ export function UrlImport() {
         const { u, h } = JSON.parse(t.slice(11));
         setBusy('Reading the recipe…');
         await handleHtml(h, u);
+      } else if (findUrls(t).length > 1 && t.split(/\s+/).every((w) => !w || findUrls(w).length || /^[,;]$/.test(w))) {
+        setPasteForMany(t); setMode('many'); return;
       } else if (/^https?:\/\/\S+$/i.test(t)) {
         setUrl(t); await fetchUrl(t);
       } else if (/<(html|body|script|div)[\s>]/i.test(t)) {
@@ -100,10 +108,28 @@ export function UrlImport() {
     } catch { toast('Long-press the box below and choose Paste'); }
   };
 
+  const [pasteForMany, setPasteForMany] = useState('');
   if (busy) return html`<main class="view no-tabs"><${TopBar} title="From a website" /><${Spinner} label=${busy} /></main>`;
+  const q = st.importQueue || [];
+  const qc = queueCounts(q);
+
+  const tabs = html`<div class="seg" role="tablist" style="margin-bottom:16px">
+    <button role="tab" aria-selected=${mode === 'one'} class=${mode === 'one' ? 'on' : ''} onClick=${() => setMode('one')}><${Icon} name="link" size=${16} /> One link</button>
+    <button role="tab" aria-selected=${mode === 'many'} class=${mode === 'many' ? 'on' : ''} onClick=${() => setMode('many')}><${Icon} name="layers" size=${16} /> Several links</button>
+  </div>`;
+
+  if (mode === 'many') return html`<main class="view no-tabs">
+    <${TopBar} title="From websites" />
+    ${tabs}
+    <${BulkUrlForm} key=${pasteForMany} initial=${pasteForMany} onStarted=${() => go('/add/queue')} />
+    ${q.length > 0 && html`<div class="menu-label" style="margin-top:22px">Import list</div>
+      <button class="btn ghost block" onClick=${() => go('/add/queue')}><${Icon} name="layers" size=${18} /> ${qc.total} link${qc.total === 1 ? '' : 's'} · ${qc.imported} imported · ${qc.review} to review · ${qc.failed} failed</button>`}
+    <p class="hint" style="text-align:center;margin-top:12px"><${Icon} name="lock" size=${13} style="display:inline;vertical-align:-2px" /> Each link is read from its own website, one at a time.</p>
+  </main>`;
 
   return html`<main class="view no-tabs">
     <${TopBar} title="From a website" />
+    ${tabs}
     <form onSubmit=${(e) => { e.preventDefault(); fetchUrl(url); }}>
       <label class="field"><span class="label">Recipe link</span>
         <input ref=${inputRef} class="input" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://…" value=${url} onInput=${(e) => setUrl(e.target.value)} />

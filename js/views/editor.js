@@ -9,6 +9,7 @@ import { go } from '../router.js';
 import { drafts, takeDraft, setDraft } from '../drafts.js';
 import { openViewer } from '../actions.js';
 import { autoRows } from './importPhoto.js';
+import { markSaved } from '../lib/queue.js';
 
 const blank = () => ({
   title: '', source: 'manual', source_url: '', hero_image: null, original_photos: [], category: '', subcategory: null,
@@ -94,9 +95,11 @@ function Editor({ initial, review }) {
         prep_time: parseDuration(r.prep_time),
         cook_time: parseDuration(r.cook_time),
       };
-      delete rec._key; delete rec._suggestedTags; delete rec._keywords; delete rec._scan;
+      const queueId = rec._queueId;
+      delete rec._key; delete rec._suggestedTags; delete rec._keywords; delete rec._scan; delete rec._queueId;
       const saved = await saveRecipe(rec);
       dirty.current = false;
+      if (queueId) await markSaved(queueId, saved);
       if (review && drafts.queue.length && drafts.onNext) {
         toast(`Saved “${saved.title}”`);
         drafts.onNext();
@@ -104,21 +107,25 @@ function Editor({ initial, review }) {
       }
       setDraft(null);
       toast(review ? 'Saved to your recipe box' : 'Saved');
+      if (queueId && drafts.queueBack) { go(drafts.queueBack, { replace: true }); return; }
       go(`/r/${saved.id}`, { replace: true });
     } finally { setSaving(false); }
   };
 
   const cancel = async () => {
     if (dirty.current || review) {
-      const ok = await confirmDialog({ title: review ? 'Discard this recipe?' : 'Discard changes?', message: review ? 'Nothing has been saved yet.' : 'Your edits will be lost.', confirm: 'Discard', danger: true });
+      const ok = await confirmDialog(r._queueId
+        ? { title: 'Leave without saving?', message: 'It stays on the import list as “needs review”.', confirm: 'Leave' }
+        : { title: review ? 'Discard this recipe?' : 'Discard changes?', message: review ? 'Nothing has been saved yet.' : 'Your edits will be lost.', confirm: 'Discard', danger: true });
       if (!ok) return;
     }
+    if (review && r._queueId) { setDraft(null); goBack(drafts.queueBack || '/add/queue'); return; }
     if (review) await discardImages([r.hero_image, ...(r.original_photos || [])]);
     if (review && drafts.queue.length && drafts.onNext) { drafts.onNext(); return; }
     setDraft(null);
     goBack('/');
   };
-  const skipRecipe = async () => { await discardImages([r.hero_image, ...(r.original_photos || [])]); if (drafts.onNext) drafts.onNext(); };
+  const skipRecipe = async () => { if (r._queueId) { if (drafts.onNext) drafts.onNext(); return; } await discardImages([r.hero_image, ...(r.original_photos || [])]); if (drafts.onNext) drafts.onNext(); };
 
   return html`<main class="view no-tabs">
     <${TopBar} left=${html`<button class="text-btn" onClick=${cancel}>Cancel</button>`} title=${review ? 'Review recipe' : initial.id ? 'Edit recipe' : 'New recipe'}
