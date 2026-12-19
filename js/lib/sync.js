@@ -51,7 +51,7 @@ async function loadSdk() {
   const config = o?.config || firebaseConfig;
   app = fb.getApps()[0] || fb.initializeApp(config);
   db = fb.initializeFirestore(app, { localCache: fb.memoryLocalCache(), ignoreUndefinedProperties: true });
-  auth = fb.initializeAuth(app, { persistence: [fb.indexedDBLocalPersistence, fb.browserLocalPersistence] });
+  auth = fb.initializeAuth(app, { persistence: [fb.indexedDBLocalPersistence, fb.browserLocalPersistence], popupRedirectResolver: fb.browserPopupRedirectResolver });
   if (o?.emulator) {
     fb.connectFirestoreEmulator(db, o.emulator.host || 'localhost', o.emulator.firestore || 8085);
     fb.connectAuthEmulator(auth, `http://${o.emulator.host || 'localhost'}:${o.emulator.auth || 9099}`, { disableWarnings: true });
@@ -97,6 +97,9 @@ function fail(e) {
 }
 function friendly(e) {
   const c = e?.code || '';
+  if (/unauthorized-domain/.test(c)) return `Google sign-in isn’t allowed on this website yet. In Firebase, open Authentication → Settings → Authorized domains, click Add domain and add ${location.hostname}.`;
+  if (/popup-closed-by-user|cancelled-popup-request/.test(c)) return 'Google sign-in was closed before it finished.';
+  if (/popup-blocked|operation-not-supported|web-storage-unsupported|internal-error|network-request-failed/.test(c) && GOOGLE_TRY) return 'Google sign-in couldn’t open here. Inside the iPhone home-screen app it often can’t. Use the sync key instead: sign in with Google on your computer, then type the key it shows into this device.';
   if (/wrong-password|invalid-credential|user-not-found|invalid-login/.test(c)) return 'That sync key wasn’t recognised. Check it and try again.';
   if (/permission-denied/.test(c)) return 'The database refused the change. Check the security rules (see the setup steps).';
   if (/operation-not-allowed/.test(c)) return 'Email/Password sign-in isn’t turned on in your Firebase project yet (Authentication → Sign-in method).';
@@ -118,12 +121,48 @@ const keyEmail = (k) => `rb-${normalizeKey(k).toLowerCase()}@${KEY_EMAIL_DOMAIN}
 const keyPassword = (k) => 'rb:' + normalizeKey(k);
 export function prettyKey(k) { return normalizeKey(k).match(/.{1,5}/g)?.join('-') || ''; }
 
+// ---------- Google sign-in ----------
+// One tap where it works (computers, Safari). The box also gets a sync key, linked
+// to the same account, for devices where Google sign-in can't open (often the
+// iPhone home-screen app). Either way you land in the same box.
+let GOOGLE_TRY = false;
+export function preloadSync() { if (syncConfigured()) loadSdk().catch(() => {}); }
+export async function googleSignIn() {
+  GOOGLE_TRY = true;
+  try {
+    if (!fb) await loadSdk();
+    const provider = new fb.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    // Tests against the local emulator only: a fake Google account stands in for the popup.
+    const fake = override()?.emulator && override()?.fakeGoogle;
+    const cred = await (fake
+      ? fb.signInWithCredential(auth, fb.GoogleAuthProvider.credential(JSON.stringify({ sub: fake.sub, email: fake.email, email_verified: true })))
+      : fb.signInWithPopup(auth, provider)).catch((e) => { throw new Error(friendly(e)); });
+    user = cred.user;
+    const gmail = user.providerData.find((p) => p.providerId === 'google.com')?.email || 'your Google account';
+    const key = await keyForAccount();
+    await setAccount({ key, uid: user.uid, google: gmail, since: new Date().toISOString() });
+    return firstSync();
+  } finally { GOOGLE_TRY = false; }
+}
+async function keyForAccount() {
+  const kd = await fb.getDoc(ref('meta', 'syncKey')).catch((e) => { throw new Error(friendly(e)); });
+  if (kd.exists() && kd.data().key) return kd.data().key;
+  const key = prettyKey(newKey());
+  try { await fb.linkWithCredential(user, fb.EmailAuthProvider.credential(keyEmail(key), keyPassword(key))); } catch (e) {
+    if (!/provider-already-linked/.test(e.code || '')) throw new Error(friendly(e));
+  }
+  await fb.setDoc(ref('meta', 'syncKey'), { key });
+  return key;
+}
+
 export async function createBox() {
   await loadSdk();
   const key = newKey();
   const cred = await fb.createUserWithEmailAndPassword(auth, keyEmail(key), keyPassword(key));
   user = cred.user;
   await setAccount({ key: prettyKey(key), uid: user.uid, since: new Date().toISOString() });
+  await fb.setDoc(ref('meta', 'syncKey'), { key: prettyKey(key) }).catch(() => {});
   return firstSync();
 }
 export async function joinBox(key) {
@@ -348,7 +387,7 @@ async function flush() {
 async function firstSync() {
   setSync({ status: 'syncing', error: null, first: { stage: 'Counting what’s here…' } });
   const before = { recipes: state.recipes.length, photos: localPhotoRefs().length, categories: state.categories.length };
-  const remoteBefore = await liveCount();
+  const remoteBefore = await liveCount().catch((e) => { setSync({ first: null }); throw new Error(friendly(e)); });
   const joining = remoteBefore > 0;
   if (joining) {
     // sample recipes nobody has touched don't get mixed into an existing box

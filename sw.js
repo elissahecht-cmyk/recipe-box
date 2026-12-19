@@ -1,7 +1,7 @@
 // Recipe Box service worker: makes the app work offline.
 // Only this app's own files are cached. Requests to other sites (a recipe page
 // you asked to import) pass straight through and are never stored.
-const VERSION = 'rb-v3';
+const VERSION = 'rb-v4';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/main.js', 'js/store.js', 'js/router.js', 'js/ui.js', 'js/icons.js', 'js/defaults.js', 'js/actions.js', 'js/drafts.js',

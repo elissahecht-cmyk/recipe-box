@@ -810,3 +810,5 @@ main.desk { min-height: 100vh; display: grid; grid-template-columns: 320px 340px
 .count-table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 4px 0 8px; }
 .count-table td { padding: 7px 4px; border-bottom: 1px solid var(--line); }
 .count-table td:first-child { color: var(--ink-2); }
+.google-btn { background: #fff; color: #1f1f1f; border: 1.5px solid #dadce0; font-weight: 700; gap: 10px; min-height: 52px; }
+:root[data-theme='dark'] .google-btn { background: #131314; color: #e3e3e3; border-color: #8e918f; }

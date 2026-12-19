@@ -1,10 +1,10 @@
 // More → Sync: set up sync with a private key, see that it's working, check counts.
-import { html, useState } from '../../vendor/preact-htm.js';
+import { html, useState, useEffect } from '../../vendor/preact-htm.js';
 import { Icon } from '../icons.js';
 import { useStore, toast } from '../store.js';
 import { TopBar, confirmDialog, Spinner } from '../ui.js';
 import { go } from '../router.js';
-import { syncConfigured, createBox, joinBox, stopSyncOnThisDevice, checkCounts, syncNow, prettyKey } from '../lib/sync.js';
+import { syncConfigured, createBox, joinBox, stopSyncOnThisDevice, checkCounts, syncNow, prettyKey, googleSignIn, preloadSync } from '../lib/sync.js';
 
 const AGO = (iso) => {
   if (!iso) return 'not yet';
@@ -36,6 +36,10 @@ export function SyncView() {
   const [err, setErr] = useState('');
   const [counts, setCounts] = useState(null);
   const [showKey, setShowKey] = useState(false);
+  const [useKey, setUseKey] = useState(false);
+  // load sign-in ahead, so tapping Google opens its window straight away (Safari blocks late pop-ups)
+  useEffect(() => { if (!sy.account) preloadSync(); }, []);
+  const google = () => run('Signing in with Google…', async () => { await googleSignIn(); toast('Signed in — sync is on'); });
 
   const run = async (label, fn) => {
     setErr(''); setBusy(label);
@@ -60,18 +64,19 @@ export function SyncView() {
     <${TopBar} title="Sync" back="/more" />
     <p class="lead">Keep the same recipes on your phone and your computer. Each device keeps its own full copy, so the app works with no connection; changes go across when there’s one.</p>
     <div class="card sync-card">
-      <h3><${Icon} name="key" size=${20} /> On another device already?</h3>
-      <p>Enter the sync key shown there (More → Sync).</p>
+      <button class="btn google-btn block" onClick=${google}><svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg> Continue with Google</button>
+      <p class="hint" style="margin:10px 2px 0">Use the same Google account on every device. The first time, everything on this device — <b>${s.recipes.length}</b> recipes with their photos, categories, favorites, counts and history — is copied into your synced box.</p>
+    </div>
+    ${err && html`<div class="banner warn"><${Icon} name="x" size=${20} /><div>${err}</div></div>`}
+    <button class="text-btn" style="margin:6px auto;display:block" onClick=${() => setUseKey(!useKey)}>${useKey ? 'Hide' : 'Use a sync key instead'}</button>
+    ${useKey && html`<div class="card sync-card">
+      <h3><${Icon} name="key" size=${20} /> Enter your sync key</h3>
+      <p>For a device where Google sign-in won’t open (often the iPhone home-screen app). Find the key on a device that’s already syncing: More → Sync between devices.</p>
       <input class="input key-input" value=${key} onInput=${(e) => setKey(e.target.value)} placeholder="XXXXX-XXXXX-XXXXX-XXXXX" autocapitalize="characters" autocorrect="off" spellcheck=${false}
         onKeyDown=${(e) => { if (e.key === 'Enter') join(); }} />
       <button class="btn primary block" style="margin-top:10px" disabled=${key.replace(/[^a-z0-9]/gi, '').length < 20} onClick=${join}>Connect this device</button>
-    </div>
-    <div class="card sync-card">
-      <h3><${Icon} name="cloud" size=${20} /> First device</h3>
-      <p>Start syncing from here. Your <b>${s.recipes.length}</b> recipes, photos, categories, favorites, counts and history are copied up, and you get a key to enter on your other devices.</p>
-      <button class="btn ghost block" onClick=${start}>Start syncing from this device</button>
-    </div>
-    ${err && html`<div class="banner warn"><${Icon} name="x" size=${20} /><div>${err}</div></div>`}
+      <p class="hint" style="margin-top:14px">No Google at all? <button class="text-btn" style="padding:0" onClick=${start}>Start a box with just a sync key</button></p>
+    </div>`}
   </main>`;
 
   const r = sy.report;
@@ -94,11 +99,12 @@ export function SyncView() {
         <tr><td>In the synced box after</td><td><b>${r.cloudAfter}</b> recipes</td></tr>
         <tr><td>On this device after</td><td><b>${r.here}</b> recipes</td></tr>
       </tbody></table>
-      <p class="hint">${!r.joining ? (r.cloudAfter >= r.before.recipes ? `✓ All ${r.before.recipes} recipes made it up — nothing dropped.` : `⚠ ${r.before.recipes - r.cloudAfter} recipes didn’t go up yet. Keep the app open while online; they’ll retry.`) : (r.here >= r.cloudAfter ? `✓ All ${r.cloudAfter} recipes are on this device.` : 'Still bringing recipes down…')}</p></div>`}
+      <p class="hint">${!r.joining ? (r.cloudAfter >= r.before.recipes ? `✓ All ${r.before.recipes} recipes made it up — nothing dropped.` : `⚠ ${r.before.recipes - r.cloudAfter} recipes didn’t go up yet. Keep the app open while online; they’ll retry.`) : (r.here === r.cloudAfter ? `✓ This device and your synced box both have ${r.here} recipes — nothing dropped.` : `Still catching up: ${r.here} here, ${r.cloudAfter} in the box. Keep the app open while online.`)}</p></div>`}
 
     <div class="card">
+      ${sy.account.google && html`<p style="margin-top:0"><b>Signed in with Google</b> as ${sy.account.google}. On another device, just tap Continue with Google with the same account.</p>`}
       <h3><${Icon} name="key" size=${20} /> Your sync key</h3>
-      <p>Enter this once on each device you want to sync. Anyone with it can see and change your recipes, so keep it private — save it in Notes or your password manager.</p>
+      <p>${sy.account.google ? 'If Google sign-in won’t open on a device (often the iPhone home-screen app), enter this key there instead.' : 'Enter this once on each device you want to sync.'} Anyone with it can see and change your recipes, so keep it private — save it in Notes or your password manager.</p>
       ${showKey ? html`<div class="key-show">${prettyKey(sy.account.key)}</div>` : html`<button class="btn ghost small" onClick=${() => setShowKey(true)}>Show key</button>`}
       ${showKey && html`<button class="btn ghost small" style="margin-top:8px" onClick=${copyKey}><${Icon} name="clipboard" size=${16} /> Copy</button>`}
     </div>
