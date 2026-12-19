@@ -1,7 +1,8 @@
 import { html, useState, useEffect, useRef, useMemo } from '../../vendor/preact-htm.js';
 import { Icon, CAT_ICONS } from '../icons.js';
-import { state, setState, saveSettings, getCategory, removeSamples, toast } from '../store.js';
-import { RecipeRow, RecipeTile, TopBar, Empty, catOf } from '../ui.js';
+import { state, setState, useStore, saveSettings, getCategory, removeSamples, toast } from '../store.js';
+import { RecipeRow, RecipeTile, TopBar, Empty, catOf, Sheet } from '../ui.js';
+import { SubcategoryManager } from './subcats.js';
 import { sortRecipes, searchRecipes, matchedIngredients } from '../lib/format.js';
 import { go } from '../router.js';
 import { openAdd, startSelecting } from '../actions.js';
@@ -99,9 +100,10 @@ function SelectButton() {
 }
 
 export function CategoryView({ id, sub }) {
-  const s = state;
+  const s = useStore();
   const cat = getCategory(id);
   const [sort, setSort] = useState('az');
+  const [manage, setManage] = useState(false);
   if (!cat) return html`<main class="view"><${TopBar} title="Not found" /><${Empty} title="That category is gone">It may have been deleted.</${Empty}></main>`;
   const inCat = s.recipes.filter((r) => r.category === id);
   const list = sortRecipes(sub ? inCat.filter((r) => r.subcategory === sub) : inCat, sort);
@@ -114,10 +116,12 @@ export function CategoryView({ id, sub }) {
       <h1><span class="cat-icon"><${Icon} name=${cat.icon} size=${26} /></span>${cat.name}</h1>
       <p>${inCat.length} recipe${inCat.length === 1 ? '' : 's'}${inCat.filter((r) => r.is_favorite).length ? ` · ${inCat.filter((r) => r.is_favorite).length} favorite${inCat.filter((r) => r.is_favorite).length === 1 ? '' : 's'}` : ''}</p>
     </div>
-    ${cat.subcategories.length > 0 && html`<div class="chips">
-      <button class=${'chip' + (!sub ? ' on' : '')} onClick=${() => go(`/c/${id}`, { replace: true })}>All <span class="n">${inCat.length}</span></button>
+    <div class="chips">
+      ${cat.subcategories.length > 0 && html`<button class=${'chip' + (!sub ? ' on' : '')} onClick=${() => go(`/c/${id}`, { replace: true })}>All <span class="n">${inCat.length}</span></button>`}
       ${cat.subcategories.map((x) => html`<button class=${'chip' + (sub === x.id ? ' on' : '')} onClick=${() => go(`/c/${id}/${x.id}`, { replace: true })}>${x.name} <span class="n">${subCount(x.id)}</span></button>`)}
-    </div>`}
+      <button class="chip chip-edit" onClick=${() => setManage(true)} aria-label="Edit subcategories"><${Icon} name="pencil" size=${14} /> ${cat.subcategories.length ? 'Edit' : 'Add subcategories'}</button>
+    </div>
+    <${Sheet} open=${manage} onClose=${() => setManage(false)} title=${`${cat.name} subcategories`}>${() => manage && html`<${SubcategoryManager} catId=${id} />`}</${Sheet}>
     <div class="toolbar"><span>${subObj ? subObj.name : 'All'} · ${list.length}</span><${SortSelect} value=${sort} onChange=${setSort} /></div>
     ${list.length ? html`<${SortedList} list=${list} />` : html`<${Empty} icon=${cat.icon} title="Nothing here yet">
       <p>Recipes you file under ${subObj ? subObj.name : cat.name} will show up here.</p>

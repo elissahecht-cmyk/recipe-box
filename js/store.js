@@ -3,7 +3,7 @@
 //   images   – photo blobs (hero images, original scans)
 //   meta     – categories, settings
 import { useEffect, useReducer } from '../vendor/preact-htm.js';
-import { DEFAULT_CATEGORIES, SAMPLE_RECIPES, slug } from './defaults.js';
+import { DEFAULT_CATEGORIES, SAMPLE_RECIPES, CATEGORY_VERSION, slug } from './defaults.js';
 
 const DB_NAME = 'recipe-box';
 let dbp;
@@ -76,9 +76,16 @@ export async function init() {
   let s = { ...state.settings, ...(settings?.value || {}) };
   if (!categories) {
     categories = DEFAULT_CATEGORIES;
+    s.categoryVersion = CATEGORY_VERSION; // a new box starts with the current layout
     await idb.put('meta', { key: 'categories', value: categories });
   }
   let list = recipes;
+  if ((s.categoryVersion || 1) < CATEGORY_VERSION) {
+    const m = await migrateCategories(categories, list);
+    categories = m.categories; list = m.recipes;
+    s.categoryVersion = CATEGORY_VERSION; s.lastMigration = m.report;
+    await idb.put('meta', { key: 'settings', value: s });
+  }
   if (!s.samplesLoaded) {
     for (const r of SAMPLE_RECIPES) await idb.put('recipes', r);
     list = [...recipes, ...SAMPLE_RECIPES];
@@ -86,8 +93,54 @@ export async function init() {
     await idb.put('meta', { key: 'settings', value: s });
   }
   setState({ recipes: list, categories, settings: s, ready: true });
+  if (s.lastMigration && !s.lastMigration.shown && s.lastMigration.removed?.length) {
+    const n = s.lastMigration.moved.length;
+    setTimeout(() => toast(n ? `Bean Dishes is now Mains › Beans — moved ${n} recipe${n === 1 ? '' : 's'}` : 'Mains now has Beans and Tofu subcategories', { duration: 6000 }), 600);
+    s.lastMigration.shown = true; idb.put('meta', { key: 'settings', value: s });
+  }
   // Ask the browser to keep our storage even when space runs low.
   try { navigator.storage?.persist?.(); } catch {}
+}
+
+// ---------- category layout changes ----------
+// v2: "Bean Dishes" stops being its own category and becomes Mains › Beans;
+// Mains also gets Tofu. Every Bean Dishes recipe moves (its old subcategory is
+// kept as a tag, e.g. "braised"), so nothing is left without a home.
+export async function migrateCategories(categories, recipes) {
+  let cats = categories.map((c) => ({ ...c, subcategories: [...(c.subcategories || [])] }));
+  const isBeans = (c) => c.id === 'bean-dishes' || /^bean dishes$/i.test(c.name.trim());
+  const beanCats = cats.filter(isBeans);
+  let mains = cats.find((c) => c.id === 'mains') || cats.find((c) => /^mains?$/i.test(c.name.trim()));
+  if (!mains) { mains = { id: 'mains', name: 'Mains', icon: 'mains', color: '#2E7F87', subcategories: [] }; cats.push(mains); }
+  const ensureSub = (name, before) => {
+    const found = mains.subcategories.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (found) return found.id;
+    let id = slug(name); while (mains.subcategories.some((x) => x.id === id)) id += '-2';
+    const at = mains.subcategories.findIndex((x) => x.id === before);
+    mains.subcategories.splice(at < 0 ? mains.subcategories.length : at, 0, { id, name });
+    return id;
+  };
+  const beansId = ensureSub('Beans', 'pasta');
+  ensureSub('Tofu', 'pasta');
+  const moved = [];
+  const out = [];
+  for (const r of recipes) {
+    const from = beanCats.find((c) => c.id === r.category);
+    if (!from) { out.push(r); continue; }
+    const oldSub = from.subcategories.find((x) => x.id === r.subcategory);
+    const tag = oldSub ? oldSub.name.toLowerCase() : null;
+    const rec = { ...r, category: mains.id, subcategory: beansId, tags: tag && !(r.tags || []).includes(tag) ? [...(r.tags || []), tag] : (r.tags || []) };
+    await idb.put('recipes', rec);
+    out.push(rec); moved.push(rec.title);
+  }
+  cats = cats.filter((c) => !isBeans(c));
+  await idb.put('meta', { key: 'categories', value: cats });
+  return { categories: cats, recipes: out, report: { at: new Date().toISOString(), moved, removed: beanCats.map((c) => c.name) } };
+}
+export async function runCategoryMigration() {
+  const m = await migrateCategories(state.categories, state.recipes);
+  setState({ categories: m.categories, recipes: m.recipes });
+  return m.report;
 }
 
 // ---------- recipes ----------

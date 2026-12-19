@@ -1,5 +1,6 @@
 // Whole-collection backup as a single JSON file (photos included as data URLs).
-import { state, setState, rawDB, saveImage, getImageBlob, isLocalImage, saveCategories, saveSettings, uid } from '../store.js';
+import { state, setState, rawDB, saveImage, getImageBlob, isLocalImage, saveCategories, saveSettings, uid, runCategoryMigration } from '../store.js';
+import { CATEGORY_VERSION } from '../defaults.js';
 
 const blobToDataURL = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
 const dataURLToBlob = async (u) => (await fetch(u)).blob();
@@ -27,7 +28,7 @@ export async function exportBackup(onProgress) {
       original_photos: (await Promise.all((r.original_photos || []).map(packImage))).filter(Boolean),
     });
   }
-  const data = { app: 'recipe-box', version: 1, exported_at: new Date().toISOString(), categories: state.categories, settings: { paper: state.settings.paper, theme: state.settings.theme }, recipes };
+  const data = { app: 'recipe-box', version: 1, categoryVersion: CATEGORY_VERSION, exported_at: new Date().toISOString(), categories: state.categories, settings: { paper: state.settings.paper, theme: state.settings.theme }, recipes };
   return new Blob([JSON.stringify(data)], { type: 'application/json' });
 }
 
@@ -74,6 +75,8 @@ export async function importBackup(data, mode, onProgress) {
     if (existing) { out[out.indexOf(existing)] = rec; updated++; } else { out.push(rec); added++; }
   }
   setState({ recipes: out });
+  // a backup from before Bean Dishes moved under Mains gets the same move
+  if ((data.categoryVersion || 1) < CATEGORY_VERSION) await runCategoryMigration();
   await saveSettings({ samplesLoaded: true });
   return { added, updated, skipped };
 }

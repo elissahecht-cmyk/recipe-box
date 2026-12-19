@@ -171,18 +171,21 @@ const CAT_HINTS = [
   ['desserts', /\b(cake|cookie|brownie|pie|tart|pudding|ice cream|cobbler|crisp|crumble|cupcake|frosting|fudge|dessert|cheesecake|blondie|bars?)\b/i],
   ['breakfast', /\b(pancake|waffle|omelet|omelette|frittata|granola|oatmeal|breakfast|french toast|muffin|scone|hash)\b/i],
   ['breads', /\b(bread|focaccia|loaf|rolls?|buns?|biscuits?|bagel|sourdough|brioche|naan|pita|tortillas?)\b/i],
-  ['bean-dishes', /\b(beans?|lentils?|chickpeas?|dal|dhal|hummus|black-eyed|cannellini|pinto)\b/i],
   ['sides', /\b(roasted|mashed|gratin|side|fries|pilaf|slaw|glazed carrots|green beans)\b/i],
 ];
 export function guessCategory(r, categories) {
   const text = [r.title, ...(r.tags || []), r._keywords || ''].join(' ');
   const ids = new Set(categories.map((c) => c.id));
   for (const [id, re] of CAT_HINTS) if (ids.has(id) && re.test(text)) return id;
+  // beans, lentils and tofu main dishes live under Mains (Beans / Tofu)
   return ids.has('mains') ? 'mains' : categories[0]?.id;
 }
 export function guessSubcategory(r, cat) {
   if (!cat) return null;
   const text = [r.title, ...(r.tags || [])].join(' ').toLowerCase();
+  const has = (id) => (cat.subcategories || []).some((x) => x.id === id);
+  if (/\b(tofu|tempeh)\b/.test(text) && has('tofu')) return 'tofu';
+  if (/\b(beans?|lentils?|chickpeas?|dal|dhal|black-eyed|cannellini|pinto)\b/.test(text) && has('beans')) return 'beans';
   for (const s of cat.subcategories || []) {
     const words = s.name.toLowerCase().split(/[\s&,]+/).filter((w) => w.length > 2).map((w) => w.replace(/s$/, ''));
     if (words.some((w) => text.includes(w))) return s.id;

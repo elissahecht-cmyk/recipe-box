@@ -6,11 +6,13 @@ export function slug(s) {
   return String(s).toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
 }
 
+// Bump when the built-in category layout changes and existing boxes need moving.
+export const CATEGORY_VERSION = 2;
+
 export const DEFAULT_CATEGORIES = [
   { id: 'soups', name: 'Soups', icon: 'soup', color: '#E0694B', subcategories: sub('Brothy', 'Creamy', 'Chowders') },
   { id: 'salads', name: 'Salads', icon: 'salad', color: '#5FA05C', subcategories: sub('Green', 'Grain', 'Slaws') },
-  { id: 'bean-dishes', name: 'Bean Dishes', icon: 'beans', color: '#9A5878', subcategories: sub('Stews & Chilis', 'Dips & Spreads', 'Braised') },
-  { id: 'mains', name: 'Mains', icon: 'mains', color: '#2E7F87', subcategories: sub('Chicken', 'Beef & Pork', 'Fish & Seafood', 'Vegetarian', 'Pasta') },
+  { id: 'mains', name: 'Mains', icon: 'mains', color: '#2E7F87', subcategories: sub('Chicken', 'Beef & Pork', 'Fish & Seafood', 'Vegetarian', 'Beans', 'Tofu', 'Pasta') },
   { id: 'sides', name: 'Sides', icon: 'sides', color: '#E58A33', subcategories: sub('Vegetables', 'Potatoes & Grains') },
   { id: 'breads', name: 'Breads', icon: 'breads', color: '#B98E3E', subcategories: sub('Yeast Breads', 'Quick Breads') },
   { id: 'breakfast', name: 'Breakfast', icon: 'breakfast', color: '#D9A520', subcategories: sub('Pancakes & Waffles', 'Eggs', 'Baked') },
@@ -67,7 +69,7 @@ export const SAMPLE_RECIPES = [
   },
   {
     id: 'sample-chickpeas-greens', title: 'Braised Chickpeas with Greens & Garlic', source: 'manual',
-    category: 'bean-dishes', subcategory: 'braised', tags: ['vegetarian', 'vegan', 'quick', 'sample'], servings: '4', prep_time: 10, cook_time: 25, is_favorite: true,
+    category: 'mains', subcategory: 'beans', tags: ['vegetarian', 'vegan', 'quick', 'braised', 'sample'], servings: '4', prep_time: 10, cook_time: 25, is_favorite: true,
     ingredients: [I('1/4', 'cup', 'olive oil'), I('6', 'cloves', 'garlic, thinly sliced'), I('1/2', 'tsp', 'red pepper flakes'), I('2', '(15-oz) cans', 'chickpeas, drained'), I('1', 'bunch', 'kale or chard, chopped'), I('1', 'cup', 'vegetable broth'), I('1', '', 'lemon')],
     steps: ['Warm the oil and garlic together in a wide skillet over medium-low heat until the garlic turns pale gold.', 'Add the pepper flakes and chickpeas and fry, stirring now and then, until the chickpeas blister, about 8 minutes.', 'Add the greens and broth, cover, and braise for 10 minutes.', 'Uncover, simmer until saucy, and finish with lemon juice and plenty of black pepper.'],
     notes: 'Spoon over toast or polenta. A fried egg on top never hurts.',

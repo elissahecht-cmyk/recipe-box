@@ -9,6 +9,7 @@ import { BOOKMARKLET } from './importUrl.js';
 import { go, useRoute } from '../router.js';
 import { openExport, startSelecting, stopSelecting } from '../actions.js';
 import { sortRecipes } from '../lib/format.js';
+import { SubcategoryManager } from './subcats.js';
 
 function Item({ icon, c, title, sub, onClick, href, danger, right }) {
   const inner = html`<span class="ic" style=${c ? `--c:${c}` : ''}><${Icon} name=${icon} size=${18} /></span><span class="grow">${title}${sub && html`<small>${sub}</small>`}</span>${right ?? html`<${Icon} name="chevron" size=${18} class="chev" />`}`;
@@ -155,6 +156,7 @@ function CategoryEditor({ cat, onClose }) {
 export function CategoriesManager() {
   const s = state;
   const [editing, setEditing] = useState(null);
+  const [subsOf, setSubsOf] = useState(null);
   const counts = useMemo(() => { const m = {}; s.recipes.forEach((r) => { m[r.category] = (m[r.category] || 0) + 1; m[r.category + '/' + r.subcategory] = (m[r.category + '/' + r.subcategory] || 0) + 1; }); return m; }, [s.recipes]);
 
   const move = async (i, d) => {
@@ -163,29 +165,9 @@ export function CategoriesManager() {
     [cats[i], cats[j]] = [cats[j], cats[i]];
     await saveCategories(cats);
   };
-  const addSub = async (cat) => {
-    const name = await confirmDialog({ title: `New subcategory in ${cat.name}`, input: true, placeholder: 'e.g. Brothy', confirm: 'Add' });
-    if (!name) return;
-    let id = slug(name), k = 2;
-    while (cat.subcategories.some((x) => x.id === id)) id = slug(name) + '-' + k++;
-    await saveCategories(s.categories.map((c) => (c.id === cat.id ? { ...c, subcategories: [...c.subcategories, { id, name }] } : c)));
-  };
-  const editSub = async (cat, sc) => {
-    const n = counts[cat.id + '/' + sc.id] || 0;
-    const choice = await confirmDialog({ title: sc.name, message: n ? `${n} recipe${n === 1 ? '' : 's'}` : 'No recipes yet', choices: [{ label: 'Rename', value: 'rename' }, { label: 'Delete', value: 'delete' }] });
-    if (choice === 'rename') {
-      const name = await confirmDialog({ title: 'Rename subcategory', input: true, value: sc.name, confirm: 'Save' });
-      if (name) await saveCategories(s.categories.map((c) => (c.id === cat.id ? { ...c, subcategories: c.subcategories.map((x) => (x.id === sc.id ? { ...x, name } : x)) } : c)));
-    } else if (choice === 'delete') {
-      if (!(await confirmDialog({ title: `Delete ${sc.name}?`, message: n ? `Its ${n} recipe${n === 1 ? '' : 's'} stay in ${cat.name}, just without a subcategory.` : '', confirm: 'Delete', danger: true }))) return;
-      await reassignRecipes(cat.id, sc.id, cat.id, null);
-      await saveCategories(s.categories.map((c) => (c.id === cat.id ? { ...c, subcategories: c.subcategories.filter((x) => x.id !== sc.id) } : c)));
-    }
-  };
-
   return html`<main class="view">
     <${TopBar} back="/more" title="Categories" right=${html`<button class="text-btn" onClick=${() => setEditing({})}>+ New</button>`} />
-    <p class="hint" style="margin:4px 4px 14px">Tap a category to rename it or change its icon and color. Tap a subcategory to rename or delete it.</p>
+    <p class="hint" style="margin:4px 4px 14px">Tap a category to rename it or change its icon and color. Tap its subcategories to add, rename, reorder or delete them.</p>
     ${s.categories.map((c, i) => html`<div class="cm-cat" style=${`--c:${c.color}`} key=${c.id}>
       <div class="cm-head">
         <button style="display:flex;align-items:center;gap:12px;flex:1;text-align:left" onClick=${() => setEditing(c)}>
@@ -196,10 +178,13 @@ export function CategoriesManager() {
         <button class="icon-btn" aria-label="Move down" onClick=${() => move(i, 1)} disabled=${i === s.categories.length - 1} style=${i === s.categories.length - 1 ? 'opacity:.25' : ''}><${Icon} name="down" size=${18} /></button>
       </div>
       <div class="cm-subs">
-        ${c.subcategories.map((sc) => html`<button class="tag" onClick=${() => editSub(c, sc)}>${sc.name} <span style="opacity:.5">${counts[c.id + '/' + sc.id] || 0}</span></button>`)}
-        <button class="tag" style="background:none;border:1.5px dashed var(--line)" onClick=${() => addSub(c)}>+ Add</button>
+        ${c.subcategories.map((sc) => html`<button class="tag" onClick=${() => setSubsOf(c.id)}>${sc.name} <span style="opacity:.5">${counts[c.id + '/' + sc.id] || 0}</span></button>`)}
+        <button class="tag" style="background:none;border:1.5px dashed var(--line)" onClick=${() => setSubsOf(c.id)}><${Icon} name="pencil" size=${13} /> ${c.subcategories.length ? 'Edit' : 'Add'}</button>
       </div>
     </div>`)}
+    <${Sheet} open=${!!subsOf} onClose=${() => setSubsOf(null)} title=${`${s.categories.find((c) => c.id === subsOf)?.name || ''} subcategories`}>
+      ${() => subsOf && html`<${SubcategoryManager} catId=${subsOf} />`}
+    </${Sheet}>
     <${Sheet} open=${!!editing} onClose=${() => setEditing(null)} title=${editing?.id ? 'Edit category' : 'New category'}>
       ${(close) => editing && html`<${CategoryEditor} cat=${editing} onClose=${close} />`}
     </${Sheet}>
