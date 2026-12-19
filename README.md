@@ -100,6 +100,15 @@ Browsers don't let one website's page read another website's page. Most recipe s
 - **Search** looks through titles, ingredients and tags.
 - **Cook mode:** tap **Start cooking**. You get big text, the screen stays on, and you can tick off ingredients and steps as you go. The **–/+** next to Ingredients scales the amounts.
 
+### This Week's Recipes
+
+A folder for what you're planning to cook this week. It's on Home (and in the sidebar on a computer).
+
+- Tap **For this week** on any recipe card, or **Add to This Week's Recipes** on a recipe, to add it. Tap again to take it off. A green button means it's already in this week's folder. On a phone the card button just says **Week**.
+- Recipes in the folder stay in their own categories. The folder is just a mark on them.
+- **It empties at the start of every Saturday, Pacific time.** There's no timer: when you open the app, or come back to it, it checks whether a Saturday has passed. Before clearing, it saves the list to your cooking history and shows a note: "This Week's Recipes was cleared for the new week." **See last week** shows that list, with **Add all back** or a heart and week button on each recipe.
+- Every week a recipe spends in the folder counts like two opens towards **Most cooked**, so what you really plan and cook rises over time.
+
 ## 6. Printing and PDFs
 
 - **Print one recipe:** tap the printer icon at the top of any recipe, or the **Print** button under it. The iPhone share sheet opens. Choose **Print** to use AirPrint, or **Save to Files**. The page is clean: no buttons or photos, and it shrinks to fit one page if it can. The app makes the PDF in the background as soon as you open a recipe. If it isn't ready yet, you get a **Print or save** button to tap once more.
@@ -111,11 +120,48 @@ Browsers don't let one website's page read another website's page. Most recipe s
 - The layout uses a serif font on white paper with wide margins and ingredients beside the steps. You can leave out photos to save ink, and choose Letter or A4.
 - On iPhone, tap **Share, save or print**, then **Print** or **Save to Files**.
 
-## 7. Privacy, in one paragraph
+## 7. Sync between your phone and computer
 
-No accounts. No analytics. No fonts or scripts from other websites: every library, font and the OCR engine with its English language data is inside this folder. The only time the app touches the internet is when you add a recipe from a link. Then it contacts **only that website**, and possibly that site's own image address for the photo. If that site won't share its photo, the recipe keeps a link to it, which shows only while you're online, and you can add your own photo any time.
+Sync keeps the whole collection the same on every device:
+- recipes, photos, categories and subcategories;
+- favorites, Most cooked counts and cooking history;
+- This Week's Recipes.
 
-## 8. Good to know
+It uses **your own free Firebase project**, a Google service. Firebase is the only outside service involved.
+
+- **Offline first.** Each device keeps its full copy, so the app works with no connection and never waits on the network. Changes are queued and go across when there's a connection. The chip on Home says **Synced**, or **Offline · 3 to send**.
+- **Conflicts:** the most recent change wins, recipe by recipe. A delete never erases a recipe from the database. If the recipe is edited on another device after the delete, it comes back.
+- **Sign-in:** a private **sync key**, such as `7Q4KM-…`, entered once per device. There's no email address and no verification. Anyone with the key can see and change your recipes, so keep it in Notes or a password manager.
+- **Photos** are compressed before upload, to at most 1600 px. A typical photo is 150–350 KB. Your device keeps its full-size copy.
+- **Open counts** are kept per device and added together, so two devices never overwrite each other's counts.
+
+### Setting it up (once, about 10 minutes, on a computer)
+
+1. Go to **console.firebase.google.com** and sign in with a Google account. Click **Create a project**, call it `recipe-box`, turn **off** Google Analytics, and create it.
+2. In the left menu, open **Firestore Database** (under *Build* or *Databases*). Click **Create database**, pick a location near you (for example `us-west1`), choose **production mode**, and create it.
+3. In Firestore, open the **Rules** tab. Replace everything there with the contents of `firestore.rules` from this folder, then click **Publish**. These rules let only your sync key read or write your data, and stop an older copy overwriting a newer one.
+4. In the left menu, open **Authentication**, click **Get started**, then **Sign-in method → Email/Password**. Turn on the first switch, then **Save**. (The app uses this behind the scenes for the sync key. No emails are sent.)
+5. Click the gear next to *Project Overview*, then **Project settings**. Under **Your apps**, click the web icon `</>`, name it `Recipe Box`, and click **Register app**. Skip Firebase Hosting. Copy the `firebaseConfig = { … }` block it shows into `js/firebase-config.js`, and publish the update.
+6. On the device that has your recipes (on iPhone, the **home-screen app**), go to **More → Sync between devices → Start syncing from this device**. It shows how many recipes were on the device before and how many are in the synced box after, so you can check nothing was dropped. It then shows your sync key.
+7. On each other device, go to **More → Sync between devices**, enter the key, and tap **Connect this device**.
+8. Optional: once all your devices are connected, go to **Authentication → Settings → User actions** and untick **Enable create (sign-up)**. Then nobody else can create a box in your project. Your devices keep working.
+
+### Free plan (Spark) limits, and when you'd reach them
+
+| Limit (per project) | What it means for you |
+|---|---|
+| **1 GiB stored** | A recipe is about 3–5 KB, and a photo about 150–350 KB. A scanned recipe keeps 2 photos (the crop and the original). That's roughly **2,000 scanned recipes, or 4,000+ from websites**. Storage is the limit you'd meet first. |
+| **50,000 reads a day** | Connecting a new device reads each recipe and photo once: a 1,000-recipe box is about 2,500 reads. Everyday use is a few dozen to a few hundred. |
+| **20,000 writes a day** | Each save is one write, plus one per new photo. Even a big import day of 500 recipes stays far below this. |
+| **10 GiB downloads a month** | Bringing a 1,000-recipe box to a new phone is about 300 MB. |
+
+Nothing needs a credit card. If a limit were ever reached, sync pauses until the next day (or month) and the app keeps working offline.
+
+## 8. Privacy, in one paragraph
+
+No analytics. No fonts or scripts from other websites: every library, font and the OCR engine with its English language data is inside this folder. Photos and PDFs are read on your device. **With sync off**, nothing leaves the device except when you add a recipe from a link. Then the app contacts **only that website**, and possibly that site's image address for the photo. **With sync on**, your collection is also stored in your own Firebase project (Google Cloud), readable only with your sync key. The JSON backup (More → Backup & restore) still gives you your own complete copy at any time. It includes recipes, photos, categories, cooking history and open counts.
+
+## 9. Good to know
 
 - **Updates:** after you upload a new version to your host, open the app twice. The first launch fetches the update in the background and the second one uses it.
 - **Keep-screen-on** in cook mode needs iOS 16.4 or newer. Older iOS versions had a bug in home-screen apps that Apple fixed in iOS 18.4. If the badge says the screen may dim, set **Settings → Display & Brightness → Auto-Lock** to a longer time while you cook.
@@ -131,4 +177,6 @@ fonts/                                    Fraunces, Figtree, Source Serif 4 (Ope
 icons/                                    home-screen icons
 vendor/                                   Preact + htm, Tesseract.js (OCR), pdf.js, pdf-lib (all open source)
 server.mjs                                optional local server for your computer
+firestore.rules                           security rules to paste into Firebase (sync)
+js/firebase-config.js                     your Firebase project's settings (sync is off until filled in)
 ```

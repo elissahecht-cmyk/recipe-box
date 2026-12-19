@@ -1,5 +1,5 @@
 // Whole-collection backup as a single JSON file (photos included as data URLs).
-import { state, setState, rawDB, saveImage, getImageBlob, isLocalImage, saveCategories, saveSettings, uid, runCategoryMigration } from '../store.js';
+import { state, setState, rawDB, saveImage, getImageBlob, isLocalImage, saveCategories, saveSettings, uid, runCategoryMigration, syncHooks, opensOf, saveHistory } from '../store.js';
 import { CATEGORY_VERSION } from '../defaults.js';
 
 const blobToDataURL = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
@@ -28,7 +28,9 @@ export async function exportBackup(onProgress) {
       original_photos: (await Promise.all((r.original_photos || []).map(packImage))).filter(Boolean),
     });
   }
-  const data = { app: 'recipe-box', version: 1, categoryVersion: CATEGORY_VERSION, exported_at: new Date().toISOString(), categories: state.categories, settings: { paper: state.settings.paper, theme: state.settings.theme }, recipes };
+  const data = { app: 'recipe-box', version: 1, categoryVersion: CATEGORY_VERSION, exported_at: new Date().toISOString(), categories: state.categories, settings: { paper: state.settings.paper, theme: state.settings.theme }, recipes,
+    // cooking history (past weeks of This Week's Recipes) and open counts from all devices
+    history: state.history, opens: Object.fromEntries(state.recipes.map((r) => [r.id, opensOf(r.id)]).filter(([, o]) => o.n)) };
   return new Blob([JSON.stringify(data)], { type: 'application/json' });
 }
 
@@ -44,6 +46,9 @@ export async function readBackup(file) {
 export async function importBackup(data, mode, onProgress) {
   let added = 0, updated = 0, skipped = 0;
   if (mode === 'replace') {
+    // with sync on, recipes that aren't in the backup are removed on the other devices too
+    const keep = new Set(data.recipes.map((r) => r.id));
+    state.recipes.filter((r) => !keep.has(r.id)).forEach((r) => syncHooks.deleted?.(r.id));
     await rawDB.clear('recipes'); await rawDB.clear('images');
     state.recipes = [];
     if (data.categories?.length) await saveCategories(data.categories);
@@ -71,10 +76,32 @@ export async function importBackup(data, mode, onProgress) {
       hero_image: await unpackImage(br.hero_image),
       original_photos: (await Promise.all((br.original_photos || []).map(unpackImage))).filter(Boolean),
     };
+    rec._mtime = Math.max(Date.now(), rec._mtime || 0);
     await rawDB.put('recipes', rec);
+    syncHooks.recipe?.(rec.id);
     if (existing) { out[out.indexOf(existing)] = rec; updated++; } else { out.push(rec); added++; }
   }
   setState({ recipes: out });
+  if (data.history) {
+    const h = { ...state.history }; const keys = [];
+    for (const [k, v] of Object.entries(data.history)) {
+      const ids = [...new Set([...(h[k]?.ids || []), ...(v.ids || [])])];
+      if (!h[k] || ids.length !== h[k].ids.length) keys.push(k);
+      h[k] = { ids, titles: { ...(v.titles || {}), ...(h[k]?.titles || {}) }, at: h[k]?.at || v.at };
+    }
+    await saveHistory(h, keys);
+  }
+  if (data.opens) {
+    // counts in the backup that are higher than what's known now are added to this device's tally
+    const opens = { ...state.opens };
+    for (const [id, o] of Object.entries(data.opens)) {
+      const known = opensOf(id).n;
+      if ((o.n || 0) > known) opens[id] = { n: (opens[id]?.n || 0) + (o.n - known), last: o.last || opens[id]?.last || null };
+    }
+    await rawDB.put('meta', { key: 'opens', value: opens });
+    setState({ opens });
+    syncHooks.meta?.('opens');
+  }
   // a backup from before Bean Dishes moved under Mains gets the same move
   if ((data.categoryVersion || 1) < CATEGORY_VERSION) await runCategoryMigration();
   await saveSettings({ samplesLoaded: true });

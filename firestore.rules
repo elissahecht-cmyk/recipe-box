@@ -1,0 +1,16 @@
+rules_version = '2';
+// Recipe Box: each sync key's data lives under users/{its id} and only that key can read or write it.
+// An older copy of a recipe (or of the category list) can never overwrite a newer one.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/{coll}/{docId} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && coll in ['recipes', 'images', 'meta', 'opens', 'history'];
+      allow update: if request.auth != null && request.auth.uid == uid
+        && (!('_mtime' in resource.data) || request.resource.data._mtime >= resource.data._mtime);
+      // only unused photos are ever removed; recipes are never hard-deleted
+      allow delete: if request.auth != null && request.auth.uid == uid && coll == 'images';
+    }
+  }
+}

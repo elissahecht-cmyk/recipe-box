@@ -52,6 +52,10 @@ export const state = {
   selecting: false,
   selection: new Set(),
   importQueue: [],
+  opens: {},        // this device: { recipeId: { n, last } }
+  otherOpens: {},   // other devices (from sync): { deviceId: { recipeId: { n, last } } }
+  history: {},      // cooking history: { '2026-12-12': { ids: [], titles: {}, at } }
+  sync: { status: 'off' },
   toast: null,
 };
 const listeners = new Set();
@@ -67,13 +71,37 @@ export function useStore() {
   return state;
 }
 
+// Sync listens here (store.js doesn't depend on it, so the app works without it).
+export const syncHooks = { recipe: null, deleted: null, meta: null };
+export function now() { return Date.now(); }
+// Every change to a recipe goes through here, stamped with when it changed,
+// so two devices can agree on which copy is newest.
+async function putRecipe(rec) {
+  rec._mtime = Math.max(Date.now(), (rec._mtime || 0) + 1);
+  await idb.put('recipes', rec);
+  syncHooks.recipe?.(rec.id);
+  return rec;
+}
+export function recipeMtime(r) { return r?._mtime || Date.parse(r?.updated_at || r?.date_added || 0) || 0; }
+
 export function uid(prefix = 'r') {
   return prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
 }
 
 export async function init() {
-  const [recipes, cats, settings] = await Promise.all([idb.all('recipes'), idb.get('meta', 'categories'), idb.get('meta', 'settings')]);
+  const [recipes, cats, settings, opens, history] = await Promise.all([idb.all('recipes'), idb.get('meta', 'categories'), idb.get('meta', 'settings'), idb.get('meta', 'opens'), idb.get('meta', 'history')]);
   let categories = cats?.value;
+  state.categoriesMtime = cats?._mtime || 0;
+  // open counts used to live on each recipe; now each device keeps its own tally
+  let openMap = opens?.value;
+  if (!openMap) {
+    openMap = {};
+    for (const r of recipes) if (r.open_count) openMap[r.id] = { n: r.open_count, last: r.last_opened || null };
+    await idb.put('meta', { key: 'opens', value: openMap });
+  }
+  state.opens = openMap;
+  state.otherOpens = (await idb.get('meta', 'otherOpens'))?.value || {};
+  state.history = history?.value || {};
   let s = { ...state.settings, ...(settings?.value || {}) };
   if (!categories) {
     categories = DEFAULT_CATEGORIES;
@@ -131,11 +159,13 @@ export async function migrateCategories(categories, recipes) {
     const oldSub = from.subcategories.find((x) => x.id === r.subcategory);
     const tag = oldSub ? oldSub.name.toLowerCase() : null;
     const rec = { ...r, category: mains.id, subcategory: beansId, tags: tag && !(r.tags || []).includes(tag) ? [...(r.tags || []), tag] : (r.tags || []) };
-    await idb.put('recipes', rec);
+    await putRecipe(rec);
     out.push(rec); moved.push(rec.title);
   }
   cats = cats.filter((c) => !isBeans(c));
-  await idb.put('meta', { key: 'categories', value: cats });
+  state.categoriesMtime = Date.now();
+  await idb.put('meta', { key: 'categories', value: cats, _mtime: state.categoriesMtime });
+  syncHooks.meta?.('categories');
   return { categories: cats, recipes: out, report: { at: new Date().toISOString(), moved, removed: beanCats.map((c) => c.name) } };
 }
 export async function runCategoryMigration() {
@@ -151,7 +181,7 @@ export async function saveRecipe(r) {
   const now = new Date().toISOString();
   const rec = { ...r, updated_at: now, date_added: r.date_added || now };
   if (!rec.id) rec.id = uid('r');
-  await idb.put('recipes', rec);
+  await putRecipe(rec);
   const others = state.recipes.filter((x) => x.id !== rec.id);
   setState({ recipes: [...others, rec] });
   return rec;
@@ -160,6 +190,7 @@ export async function saveRecipe(r) {
 export async function deleteRecipe(id) {
   const r = getRecipe(id);
   await idb.del('recipes', id);
+  syncHooks.deleted?.(id);
   if (r) for (const img of [r.hero_image, ...(r.original_photos || [])]) if (isLocalImage(img) && !imageInUse(img, id)) await deleteImage(img);
   state.selection.delete(id);
   setState({ recipes: state.recipes.filter((x) => x.id !== id) });
@@ -170,50 +201,168 @@ function imageInUse(imgId, exceptRecipeId) {
 }
 
 // "Most cooked": count how often a recipe is opened (once per ~2 minutes, so
-// flipping back and forth doesn't count twice). Not an edit, so updated_at stays.
+// flipping back and forth doesn't count twice). Each device keeps its own tally,
+// and sync adds them up — so two devices never overwrite each other's counts.
 export async function recordOpen(id) {
   const r = getRecipe(id); if (!r) return;
-  const now = Date.now();
-  if (r.last_opened && now - Date.parse(r.last_opened) < 120000) return;
-  const rec = { ...r, open_count: (r.open_count || 0) + 1, last_opened: new Date(now).toISOString() };
-  await idb.put('recipes', rec);
-  setState({ recipes: state.recipes.map((x) => (x.id === id ? rec : x)) });
+  const t = Date.now();
+  const mine = state.opens[id];
+  if (mine?.last && t - Date.parse(mine.last) < 120000) return;
+  const opens = { ...state.opens, [id]: { n: (mine?.n || 0) + 1, last: new Date(t).toISOString() } };
+  await idb.put('meta', { key: 'opens', value: opens });
+  setState({ opens });
+  syncHooks.meta?.('opens');
 }
+// All devices together
+export function opensOf(id) {
+  let n = state.opens[id]?.n || 0, last = state.opens[id]?.last || '';
+  for (const dev of Object.values(state.otherOpens || {})) {
+    const o = dev?.[id]; if (!o) continue;
+    n += o.n || 0; if ((o.last || '') > last) last = o.last;
+  }
+  return { n, last: last || null };
+}
+// Weeks a recipe was in This Week's Recipes (from the cooking history)
+export function weeksPlanned(id) {
+  return Object.values(state.history || {}).filter((h) => (h.ids || []).includes(id)).length;
+}
+// Planning a recipe for a week counts like cooking it twice.
+export const WEEK_WEIGHT = 2;
+export function cookedScore(id) { return opensOf(id).n + WEEK_WEIGHT * weeksPlanned(id); }
 // Take a recipe off the automatic list (an accidental open) — or put it back.
 export async function hideFromMostCooked(id, hidden = true) {
   const r = getRecipe(id); if (!r) return;
   const rec = { ...r, most_cooked_hidden: hidden };
-  await idb.put('recipes', rec);
+  await putRecipe(rec);
   setState({ recipes: state.recipes.map((x) => (x.id === id ? rec : x)) });
 }
 export const MOST_COOKED_MIN = 2;
 export function mostCooked(recipes, limit = 20) {
-  return recipes.filter((r) => !r.is_favorite && !r.most_cooked_hidden && (r.open_count || 0) >= MOST_COOKED_MIN)
-    .sort((a, b) => (b.open_count || 0) - (a.open_count || 0) || (b.last_opened || '').localeCompare(a.last_opened || ''))
-    .slice(0, limit);
+  return recipes.map((r) => ({ r, score: cookedScore(r.id), last: opensOf(r.id).last || '' }))
+    .filter((x) => !x.r.is_favorite && !x.r.most_cooked_hidden && x.score >= MOST_COOKED_MIN)
+    .sort((a, b) => b.score - a.score || b.last.localeCompare(a.last))
+    .slice(0, limit).map((x) => x.r);
 }
 
 export async function toggleFavorite(id) {
   const r = getRecipe(id);
   if (!r) return;
   const rec = { ...r, is_favorite: !r.is_favorite };
-  await idb.put('recipes', rec);
+  await putRecipe(rec);
   setState({ recipes: state.recipes.map((x) => (x.id === id ? rec : x)) });
   return rec.is_favorite;
 }
 
 export async function removeSamples() {
   const ids = state.recipes.filter((r) => r.id.startsWith('sample-')).map((r) => r.id);
-  for (const id of ids) await idb.del('recipes', id);
+  for (const id of ids) { await idb.del('recipes', id); syncHooks.deleted?.(id); }
   ids.forEach((id) => state.selection.delete(id));
   setState({ recipes: state.recipes.filter((r) => !ids.includes(r.id)) });
   return ids.length;
 }
 
+// ---------- for sync: apply a copy that came from another device ----------
+export async function putRecipeFromSync(rec) {
+  await idb.put('recipes', rec);
+  const i = state.recipes.findIndex((x) => x.id === rec.id);
+  setState({ recipes: i < 0 ? [...state.recipes, rec] : state.recipes.map((x) => (x.id === rec.id ? rec : x)) });
+}
+export async function dropRecipeFromSync(id) {
+  const r = getRecipe(id); if (!r) return;
+  await idb.del('recipes', id);
+  for (const img of [r.hero_image, ...(r.original_photos || [])]) if (isLocalImage(img) && !imageInUse(img, id)) await deleteImage(img);
+  state.selection.delete(id);
+  setState({ recipes: state.recipes.filter((x) => x.id !== id) });
+}
+export async function putImageFromSync(id, blob) {
+  await idb.put('images', { id, blob, type: blob.type });
+  const u = urlCache.get(id); if (u) { URL.revokeObjectURL(u); urlCache.delete(id); }
+}
+export async function hasImage(id) { return !!(await idb.get('images', id)); }
+export async function setOtherOpens(otherOpens) {
+  await idb.put('meta', { key: 'otherOpens', value: otherOpens });
+  setState({ otherOpens });
+}
+// A photo that's on another device but not here yet: sync fetches it on request.
+export const imageWaiters = { request: null };
+
+// ---------- This Week's Recipes ----------
+// A recipe is "in this week" when its week_of is the current week. Weeks start
+// at midnight at the start of Saturday, Pacific time; the key is that Saturday's date.
+const LA = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' });
+const WD = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+export function weekKey(d = new Date()) {
+  const p = Object.fromEntries(LA.formatToParts(d).map((x) => [x.type, x.value]));
+  const back = (WD[p.weekday] + 1) % 7; // days since Saturday
+  return new Date(Date.UTC(+p.year, +p.month - 1, +p.day - back)).toISOString().slice(0, 10);
+}
+export function inThisWeek(r) { return !!r && r.week_of === weekKey(); }
+export async function setThisWeek(id, on) {
+  const r = getRecipe(id); if (!r) return;
+  const rec = { ...r, week_of: on ? weekKey() : null };
+  await putRecipe(rec);
+  setState({ recipes: state.recipes.map((x) => (x.id === id ? rec : x)) });
+  return on;
+}
+export function toggleThisWeek(id) { return setThisWeek(id, !inThisWeek(getRecipe(id))); }
+
+export async function saveHistory(history, changedKeys = [], { fromSync = false } = {}) {
+  await idb.put('meta', { key: 'history', value: history });
+  setState({ history });
+  if (!fromSync) changedKeys.forEach((k) => syncHooks.meta?.('history', k));
+}
+
+// Run when the app opens (or comes back to the front): no timers, no background
+// jobs. Anything picked for an earlier week goes into the cooking history first,
+// then comes off the list.
+let resetting = false;
+export async function checkWeekReset() {
+  if (resetting || !state.ready) return null;
+  resetting = true;
+  try {
+    const cur = weekKey();
+    const stale = state.recipes.filter((r) => r.week_of && r.week_of < cur);
+    if (stale.length) {
+      const history = { ...state.history };
+      const keys = new Set();
+      for (const r of stale) {
+        const h = history[r.week_of] ? { ...history[r.week_of], ids: [...history[r.week_of].ids], titles: { ...history[r.week_of].titles } } : { ids: [], titles: {}, at: new Date().toISOString() };
+        if (!h.ids.includes(r.id)) h.ids.push(r.id);
+        h.titles[r.id] = r.title;
+        history[r.week_of] = h; keys.add(r.week_of);
+      }
+      await saveHistory(history, [...keys]);
+      const cleared = new Map();
+      for (const r of stale) { const rec = { ...r, week_of: null }; await putRecipe(rec); cleared.set(r.id, rec); }
+      setState({ recipes: state.recipes.map((x) => cleared.get(x.id) || x) });
+    }
+    // The note is due once per device per new week (not on a brand-new device).
+    // It waits until last week's list is here, which on a synced device may
+    // arrive a moment after the app opens.
+    const seen = state.settings.weekSeen;
+    if (seen !== cur) await saveSettings({ weekSeen: cur, weekNoteDue: seen ? cur : null });
+    let note = null;
+    if (state.settings.weekNoteDue === cur) {
+      const prevKey = new Date(Date.parse(cur + 'T12:00:00Z') - 7 * 864e5).toISOString().slice(0, 10);
+      const h = state.history?.[prevKey];
+      if (h?.ids?.length) { note = { key: prevKey, ...h }; await saveSettings({ weekNoteDue: null }); }
+    }
+    return note;
+  } finally { resetting = false; }
+}
+// The most recent finished week in the history
+export function lastWeek() {
+  const cur = weekKey();
+  const k = Object.keys(state.history || {}).filter((x) => x < cur).sort().pop();
+  return k ? { key: k, ...state.history[k] } : null;
+}
+
 // ---------- categories & settings ----------
-export async function saveCategories(categories) {
-  await idb.put('meta', { key: 'categories', value: categories });
+export async function saveCategories(categories, { fromSync = false, mtime } = {}) {
+  state.categoriesMtime = mtime || Date.now();
+  await idb.put('meta', { key: 'categories', value: categories, _mtime: state.categoriesMtime });
   setState({ categories });
+  if (!fromSync) syncHooks.meta?.('categories');
 }
 export async function saveSettings(patch) {
   const settings = { ...state.settings, ...patch };
@@ -240,7 +389,7 @@ export async function reassignRecipes(fromCat, fromSub, toCat, toSub) {
   for (const r of state.recipes) {
     if (r.category === fromCat && (fromSub == null || r.subcategory === fromSub)) {
       const rec = { ...r, category: toCat, subcategory: toSub ?? null };
-      await idb.put('recipes', rec);
+      await putRecipe(rec);
       changed.push(rec);
     }
   }
@@ -270,7 +419,8 @@ export async function imageURL(ref) {
   if (!ref) return null;
   if (!isLocalImage(ref)) return ref; // remote URL or data: URL
   if (urlCache.has(ref)) return urlCache.get(ref);
-  const blob = await getImageBlob(ref);
+  let blob = await getImageBlob(ref);
+  if (!blob && imageWaiters.request) blob = await imageWaiters.request(ref);
   if (!blob) return null;
   const u = URL.createObjectURL(blob);
   urlCache.set(ref, u);

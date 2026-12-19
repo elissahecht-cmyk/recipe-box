@@ -1,6 +1,7 @@
 import { html, render, useEffect, useState } from '../vendor/preact-htm.js';
 import { Icon } from './icons.js';
-import { state, setState, init, useStore } from './store.js';
+import { state, setState, init, useStore, checkWeekReset, toast } from './store.js';
+import { startSync } from './lib/sync.js';
 import { useRoute, go, lastNav, savedScroll, doneRestoring } from './router.js';
 import { Sheet, Dialog, Toast, Spinner, useWide } from './ui.js';
 import { Home, CategoryView, FavoritesView, SearchView } from './views/browse.js';
@@ -13,6 +14,8 @@ import { QueueView } from './views/importQueue.js';
 import { loadQueue, runQueue } from './lib/queue.js';
 import './lib/readers.js';
 import { Workspace } from './views/workspace.js';
+import { WeekView } from './views/week.js';
+import { SyncView } from './views/syncView.js';
 import { More, CategoriesManager, BackupView, ExportPresets, AboutView, SelectionView } from './views/more.js';
 import { ExportSheet } from './views/exportSheet.js';
 import { PrintButton } from './views/printButton.js';
@@ -53,6 +56,7 @@ function SideNav({ path }) {
     <button class="btn ghost block side-add2" onClick=${() => setState({ addSheet: { defaults: {} } })} title="Add one recipe"><${Icon} name="plus" size=${18} /><span class="lbl"> Add one</span></button>
     ${link('/', 'home', 'Home', path === '/')}
     ${link('/search', 'search', 'Search', path.startsWith('/search'))}
+    ${link('/week', 'calendar', 'This Week’s Recipes', path.startsWith('/week'))}
     ${link('/favorites', 'heart', 'Favorites', path.startsWith('/favorites'))}
     ${link('/more', 'settings', 'More', path.startsWith('/more'))}
     <div class="side-label lbl">Categories</div>
@@ -101,7 +105,7 @@ function AddSheet() {
         <span class="ic"><${Icon} name=${o.icon} size=${26} /></span><span><b>${o.title}</b><small>${o.sub}</small></span>
       </button>`)}
     </div>
-    <div class="privacy-note"><${Icon} name="lock" size=${14} /> Photos and text are read on this phone — nothing is uploaded.</div>`}
+    <div class="privacy-note"><${Icon} name="lock" size=${14} /> Photos and text are read on this device${state.sync?.account ? ', then saved recipes sync to your own database' : ' — nothing is uploaded'}.</div>`}
   </${Sheet}>`;
 }
 
@@ -118,12 +122,14 @@ function Screen({ route }) {
     case 'search': return html`<${SearchView} />`;
     case 'selection': return html`<${SelectionView} />`;
     case 'desk': return html`<${Workspace} />`;
+    case 'week': return html`<${WeekView} />`;
     case 'add': return b === 'url' ? html`<${UrlImport} />` : b === 'sort' ? html`<${LineSorter} />` : b === 'camera' ? html`<${CameraView} />` : b === 'queue' ? html`<${QueueView} />` : html`<${PhotoImport} />`;
     case 'more':
       if (b === 'categories') return html`<${CategoriesManager} />`;
       if (b === 'backup') return html`<${BackupView} />`;
       if (b === 'export') return html`<${ExportPresets} />`;
       if (b === 'about') return html`<${AboutView} />`;
+      if (b === 'sync') return html`<${SyncView} />`;
       return html`<${More} />`;
     default: return html`<${Home} />`;
   }
@@ -165,7 +171,19 @@ function App() {
 
 applyTheme('auto');
 render(html`<${App} />`, document.getElementById('app'));
-init().then(() => loadQueue()).then((q) => { if (q.some((it) => it.status === 'pending')) runQueue(); }).catch((e) => {
+// This Week's Recipes resets on Saturdays. There's no timer: the app checks
+// whenever it opens or comes back to the front.
+function weekCheck() { checkWeekReset().then(showWeekNote).catch((e) => console.warn(e)); }
+let weekNoteShown = false;
+function showWeekNote(note) {
+  if (!note || weekNoteShown) return;
+  weekNoteShown = true;
+  toast('This Week’s Recipes was cleared for the new week', { duration: 8000, action: { label: 'See last week', run: () => go('/week?last=1') } });
+}
+addEventListener('rb-week-reset', (e) => showWeekNote(e.detail));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') weekCheck(); });
+
+init().then(async () => { await startSync().catch((e) => console.warn('sync', e)); weekCheck(); return loadQueue(); }).then((q) => { if (q.some((it) => it.status === 'pending')) runQueue(); }).catch((e) => {
   console.error(e);
   document.getElementById('app').innerHTML = `<div style="padding:40px;font-family:sans-serif"><h2>Couldn't open storage</h2><p>${e.message}</p><p>If you're in a private browsing window, open the app in a normal window.</p></div>`;
 });

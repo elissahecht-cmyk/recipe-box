@@ -6,6 +6,7 @@ import { prettyAmount, scaleAmount, formatMinutes, servingsNumber, domainOf } fr
 import { go } from '../router.js';
 import { openExport, openViewer } from '../actions.js';
 import { PrintButton } from './printButton.js';
+import { WeekButton } from '../ui.js';
 
 const SCALES = [0.25, 0.5, 1, 1.5, 2, 3, 4];
 function isStepHeading(s) { return /:$/.test(s.trim()) && s.length < 60; }
@@ -32,7 +33,7 @@ export function RecipeView({ id }) {
   };
   const duplicate = async () => {
     setMenu(false);
-    const copy = await saveRecipe({ ...r, id: uid('r'), title: r.title + ' (copy)', date_added: null, is_favorite: false, open_count: 0, last_opened: null, most_cooked_hidden: false });
+    const copy = await saveRecipe({ ...r, id: uid('r'), title: r.title + ' (copy)', date_added: null, is_favorite: false, open_count: 0, last_opened: null, most_cooked_hidden: false, week_of: null, _mtime: 0 });
     go(`/edit/${copy.id}`, { replace: false });
   };
   const select = () => {
@@ -67,6 +68,7 @@ export function RecipeView({ id }) {
         <${PrintButton} recipes=${[r]} class="btn ghost print-btn" prepareDelay=${0} />
         <${HeartButton} recipe=${r} size=${26} class="btn ghost" />
       </div>
+      <${WeekButton} recipe=${r} big />
 
       <div class="recipe-cols"><section class="col-ing">
       <h2>Ingredients

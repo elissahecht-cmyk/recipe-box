@@ -39,6 +39,7 @@ export function More() {
 
     <div class="menu-label">Your data</div>
     <ul class="menu">
+      <${Item} icon="cloud" c="#2E7F87" title="Sync between devices" sub=${s.sync?.account ? (s.sync.status === 'offline' ? 'On · offline right now' : 'On') : 'Phone and computer, same recipes'} href="#/more/sync" />
       <${Item} icon="download" c="#D9A520" title="Backup & restore" sub=${`Last backup: ${last}`} href="#/more/backup" />
       ${samples > 0 && html`<${Item} icon="sparkle" c="#9A5878" title="Remove sample recipes" sub=${`${samples} samples`} right=${html`<span />`}
         onClick=${async () => { if (await confirmDialog({ title: 'Remove sample recipes?', message: 'Your own recipes are not touched.', confirm: 'Remove' })) { const n = await removeSamples(); toast(`Removed ${n} samples`); } }} />`}
@@ -277,15 +278,17 @@ export function AboutView() {
     <${TopBar} back="/more" title=${grabber ? 'Recipe Grabber' : 'Privacy & storage'} />
     ${grabber && grab}
     <div class="card">
-      <h3>Everything stays on this phone</h3>
-      <p>Your recipes, photos, categories and favorites are stored in this app's private storage on this device (the browser's IndexedDB). There's no account, no sync, no analytics and no server.</p>
+      ${state.sync?.account ? html`<h3>On this device, and synced to your own database</h3>
+      <p>Every device keeps a full copy in this app's private storage (the browser's IndexedDB), so it all works offline. With sync on, your recipes, photos (compressed), categories, favorites, counts, cooking history and This Week’s Recipes are also stored in <b>your own Firebase project</b> (Google Cloud), readable only with your sync key. There's still no analytics.</p>`
+      : html`<h3>Everything stays on this device</h3>
+      <p>Your recipes, photos, categories and favorites are stored in this app's private storage on this device (the browser's IndexedDB). Sync is off, so there's no account and no server. Turn it on in More → Sync to share recipes between your phone and computer.</p>`}
       <p><b>Photo and PDF reading</b> runs on your phone with an engine that's bundled inside the app. Nothing is uploaded.</p>
       <p><b>Adding from a website</b> contacts only the website you give it. If the site blocks that, use the Recipe Grabber or paste the text.</p>
       <p style="margin:0"><b>PDFs</b> are made on the phone too.</p>
     </div>
     <div class="card">
       <h3>Keep it safe</h3>
-      <p>Because there's no cloud copy, deleting the app from your home screen (or clearing Safari website data) deletes your recipes. Make a backup now and then from <a class="text-btn" style="padding:0" href="#/more/backup">Backup & restore</a>.</p>
+      <p>${state.sync?.account ? 'Your synced devices back each other up, but a backup file is a copy that’s entirely yours.' : 'Because there’s no cloud copy, deleting the app from your home screen (or clearing Safari website data) deletes your recipes.'} Make a backup now and then from <a class="text-btn" style="padding:0" href="#/more/backup">Backup & restore</a>.</p>
       <p style="margin:0" class="hint">Storage protection: ${persisted == null ? 'unknown' : persisted ? 'on — the browser won’t clear it to save space' : 'not granted yet (home-screen apps on iPhone are protected automatically)'}.</p>
     </div>
     ${!grabber && grab}

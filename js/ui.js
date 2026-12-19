@@ -1,6 +1,6 @@
 import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js';
 import { Icon, CAT_ICONS } from './icons.js';
-import { state, setState, getCategory, imageURL, cachedImageURL, toggleFavorite } from './store.js';
+import { state, setState, getCategory, imageURL, cachedImageURL, toggleFavorite, inThisWeek, toggleThisWeek, toast } from './store.js';
 import { formatMinutes, totalTime } from './lib/format.js';
 import { go } from './router.js';
 
@@ -79,6 +79,23 @@ export function HeartButton({ recipe, size = 22, class: cls = '' }) {
   </button>`;
 }
 
+// "For this week": one tap adds a recipe to This Week's Recipes (or takes it off).
+// Filled in when it's already there, so you can see at a glance.
+export function WeekButton({ recipe, big = false, class: cls = '' }) {
+  const on = inThisWeek(recipe);
+  const click = async (e) => {
+    e.stopPropagation(); e.preventDefault();
+    const now = await toggleThisWeek(recipe.id);
+    navigator.vibrate?.(10);
+    toast(now ? 'Added to This Week’s Recipes' : 'Taken off This Week’s Recipes', { action: { label: now ? 'See the list' : 'Undo', run: () => (now ? go('/week') : toggleThisWeek(recipe.id)) } });
+  };
+  return html`<button class=${'week-btn ' + (on ? 'on ' : '') + (big ? 'big ' : '') + cls} aria-pressed=${on}
+      aria-label=${on ? `Take ${recipe.title} off This Week’s Recipes` : `Add ${recipe.title} to This Week’s Recipes`} onClick=${click}>
+    <${Icon} name=${on ? 'calendarCheck' : 'calendarPlus'} size=${big ? 20 : 16} stroke=${on ? 2.3 : 2} />
+    <span class="wl">${on ? (big ? 'In This Week’s Recipes' : 'This week') : big ? 'Add to This Week’s Recipes' : 'For this week'}</span>${!big && html`<span class="ws">${on ? 'Week' : 'Week'}</span>`}
+  </button>`;
+}
+
 export function Meta({ r }) {
   const t = totalTime(r);
   return html`<span class="meta">
@@ -107,7 +124,7 @@ export function RecipeRow({ recipe: r, showCat = false, extra, after }) {
         ${extra}
       </div>
     </a>
-    ${!s.selecting && html`<${HeartButton} recipe=${r} size=${22} />`}
+    ${!s.selecting && html`<div class="row-actions"><${WeekButton} recipe=${r} /><${HeartButton} recipe=${r} size=${22} /></div>`}
     ${!s.selecting && after}
   </li>`;
 }
@@ -119,7 +136,7 @@ export function RecipeTile({ recipe: r }) {
   return html`<a class=${'tile' + (selected ? ' selected' : '')} href=${'#/r/' + r.id} style=${`--c:${cat.color}`}
       onClick=${(e) => { if (s.selecting) { e.preventDefault(); toggleSelect(r.id); } }}>
     <div class="tile-img"><${Thumb} recipe=${r} />
-      ${s.selecting ? html`<span class=${'check' + (selected ? ' on' : '')}><${Icon} name="check" size=${16} stroke=${3} /></span>` : html`<${HeartButton} recipe=${r} size=${20} class="on-photo" />`}
+      ${s.selecting ? html`<span class=${'check' + (selected ? ' on' : '')}><${Icon} name="check" size=${16} stroke=${3} /></span>` : html`<${HeartButton} recipe=${r} size=${20} class="on-photo" /><${WeekButton} recipe=${r} class="on-photo" />`}
     </div>
     <span class="tile-cat" style=${`color:${cat.color}`}>${cat.name}</span>
     <span class="tile-title">${r.title}</span>
