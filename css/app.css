@@ -520,3 +520,18 @@ img.cover { width: 100%; height: 100%; object-fit: cover; display: block; }
 .subman-list .icon-btn.danger { color: #C73E3E; }
 .subman-add { display: flex; gap: 8px; align-items: center; }
 .subman-add .input { flex: 1; }
+
+/* favorites: manual + automatic */
+.fav-section { margin: 6px 0 22px; }
+.fav-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 4px 2px 8px; }
+.fav-head small { color: var(--ink-3); font-size: 13px; font-weight: 600; }
+.fav-kind { display: inline-flex; align-items: center; gap: 7px; font-family: var(--display); font-size: 21px; font-weight: 600; }
+.fav-kind.manual .icon { color: var(--heart); }
+.fav-kind.auto .icon { color: var(--gold); }
+.fav-empty { background: var(--card); border: 1px dashed var(--line); border-radius: var(--r-sm); padding: 14px; margin: 0; }
+.cooked-count { display: block; font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
+.cooked-count b { color: var(--gold); }
+.row .row-x { flex: none; color: var(--ink-3); margin-left: -6px; }
+.fav-hidden { margin-top: 10px; font-size: 14px; color: var(--ink-2); }
+.fav-hidden summary { cursor: pointer; padding: 6px 2px; }
+.fh-row { display: flex; justify-content: space-between; align-items: center; padding: 4px 2px; border-bottom: 1px solid var(--line); }

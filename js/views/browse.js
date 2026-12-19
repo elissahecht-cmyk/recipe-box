@@ -1,6 +1,6 @@
 import { html, useState, useEffect, useRef, useMemo } from '../../vendor/preact-htm.js';
 import { Icon, CAT_ICONS } from '../icons.js';
-import { state, setState, useStore, saveSettings, getCategory, removeSamples, toast } from '../store.js';
+import { state, setState, useStore, saveSettings, getCategory, removeSamples, toast, mostCooked, hideFromMostCooked, MOST_COOKED_MIN } from '../store.js';
 import { RecipeRow, RecipeTile, TopBar, Empty, catOf, Sheet } from '../ui.js';
 import { SubcategoryManager } from './subcats.js';
 import { sortRecipes, searchRecipes, matchedIngredients } from '../lib/format.js';
@@ -131,20 +131,44 @@ export function CategoryView({ id, sub }) {
 }
 
 export function FavoritesView() {
-  const s = state;
+  const s = useStore();
   const [sort, setSort] = useState('az');
   const favs = sortRecipes(s.recipes.filter((r) => r.is_favorite), sort);
+  const auto = mostCooked(s.recipes);
+  const hidden = s.recipes.filter((r) => r.most_cooked_hidden && !r.is_favorite && (r.open_count || 0) >= MOST_COOKED_MIN);
   // group by category so the list is easy to scan
   const groups = s.categories.map((c) => ({ c, items: favs.filter((r) => r.category === c.id) })).filter((g) => g.items.length);
+  const hide = async (r) => { await hideFromMostCooked(r.id, true); toast(`Took “${r.title}” off Most cooked`, { action: { label: 'Undo', run: () => hideFromMostCooked(r.id, false) } }); };
   return html`<main class="view">
-    <${TopBar} back=${false} right=${favs.length ? html`<${SelectButton} />` : null} />
-    <div class="hello" style="padding-top:4px"><div><h1>Favorites</h1><p>${favs.length ? html`<span class="count">${favs.length}</span> recipes you love, across every category.` : ''}</p></div></div>
-    ${favs.length ? html`
-      <div class="toolbar"><span /><${SortSelect} value=${sort} onChange=${setSort} /></div>
-      ${groups.map((g) => html`<div class="fav-divider" style=${`color:${g.c.color}`}><${Icon} name=${g.c.icon} size=${15} /> ${g.c.name}</div>
-        <ul class="list">${g.items.map((r) => html`<${RecipeRow} key=${r.id} recipe=${r} />`)}</ul>`)}`
-      : html`<${Empty} icon="heart" title="No favorites yet">Tap the heart on any recipe and it'll live here — and float to the top of its category.</${Empty}>`}
+    <${TopBar} back=${false} right=${favs.length || auto.length ? html`<${SelectButton} />` : null} />
+    <div class="hello" style="padding-top:4px"><div><h1>Favorites</h1></div></div>
+
+    <section class="fav-section">
+      <div class="fav-head"><span class="fav-kind manual"><${Icon} name="heart" size=${15} fill="currentColor" stroke=${0} /> Your favorites</span><small>${favs.length ? `${favs.length} you've hearted` : 'Ones you heart'}</small></div>
+      ${favs.length ? html`
+        <div class="toolbar"><span /><${SortSelect} value=${sort} onChange=${setSort} /></div>
+        ${groups.map((g) => html`<div class="fav-divider" style=${`color:${g.c.color}`}><${Icon} name=${g.c.icon} size=${15} /> ${g.c.name}</div>
+          <ul class="list">${g.items.map((r) => html`<${RecipeRow} key=${r.id} recipe=${r} />`)}</ul>`)}`
+        : html`<p class="hint fav-empty">Tap the heart on any recipe and it'll live here — and float to the top of its category.</p>`}
+    </section>
+
+    <section class="fav-section">
+      <div class="fav-head"><span class="fav-kind auto"><${Icon} name="flame" size=${15} /> Most cooked</span><small>Picked automatically</small></div>
+      <p class="hint" style="margin:0 2px 10px">The recipes you open most, counted on this device. Tap <${Icon} name="heart" size=${13} style="display:inline;vertical-align:-2px" /> to make one a real favorite, or <${Icon} name="x" size=${13} style="display:inline;vertical-align:-2px" /> if it's here by accident.</p>
+      ${auto.length ? html`<ul class="list">${auto.map((r, i) => html`<${RecipeRow} key=${r.id} recipe=${r} showCat
+          extra=${html`<span class="cooked-count">${i < 3 ? html`<b>#${i + 1}</b> · ` : ''}opened ${r.open_count} times${r.last_opened ? ` · last ${ago(r.last_opened)}` : ''}</span>`}
+          after=${html`<button class="icon-btn row-x" aria-label=${'Remove ' + r.title + ' from Most cooked'} onClick=${() => hide(r)}><${Icon} name="x" size=${18} /></button>`} />`)}</ul>`
+        : html`<p class="hint fav-empty">Nothing yet. Recipes you open a couple of times will show up here on their own.</p>`}
+      ${hidden.length > 0 && html`<details class="fav-hidden"><summary>${hidden.length} taken off this list</summary>
+        ${hidden.map((r) => html`<div class="fh-row"><span>${r.title}</span><button class="text-btn" onClick=${() => hideFromMostCooked(r.id, false)}>Put back</button></div>`)}</details>`}
+    </section>
   </main>`;
+}
+
+function ago(iso) {
+  const d = (Date.now() - Date.parse(iso)) / 86400000;
+  if (d < 1) return 'today'; if (d < 2) return 'yesterday'; if (d < 14) return `${Math.floor(d)} days ago`;
+  if (d < 60) return `${Math.floor(d / 7)} weeks ago`; return `${Math.floor(d / 30)} months ago`;
 }
 
 export function SearchView() {

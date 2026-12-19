@@ -1,6 +1,6 @@
 import { html, useState, useEffect, useRef } from '../../vendor/preact-htm.js';
 import { Icon } from '../icons.js';
-import { state, setState, getRecipe, deleteRecipe, saveRecipe, toast, imageURL, uid } from '../store.js';
+import { state, setState, getRecipe, deleteRecipe, saveRecipe, toast, imageURL, uid, recordOpen } from '../store.js';
 import { TopBar, Thumb, HeartButton, Sheet, Empty, confirmDialog, catOf, subName, Img, goBack } from '../ui.js';
 import { prettyAmount, scaleAmount, formatMinutes, servingsNumber, domainOf } from '../lib/format.js';
 import { go } from '../router.js';
@@ -13,6 +13,7 @@ export function RecipeView({ id }) {
   const r = getRecipe(id);
   const [menu, setMenu] = useState(false);
   const [factor, setFactor] = useState(1);
+  useEffect(() => { recordOpen(id); }, [id]);
   if (!r) return html`<main class="view"><${TopBar} /><${Empty} title="Recipe not found">It may have been deleted.</${Empty}></main>`;
   const cat = catOf(r);
   const sub = subName(r);
@@ -30,7 +31,7 @@ export function RecipeView({ id }) {
   };
   const duplicate = async () => {
     setMenu(false);
-    const copy = await saveRecipe({ ...r, id: uid('r'), title: r.title + ' (copy)', date_added: null, is_favorite: false });
+    const copy = await saveRecipe({ ...r, id: uid('r'), title: r.title + ' (copy)', date_added: null, is_favorite: false, open_count: 0, last_opened: null, most_cooked_hidden: false });
     go(`/edit/${copy.id}`, { replace: false });
   };
   const select = () => {

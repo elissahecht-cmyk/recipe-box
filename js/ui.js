@@ -88,7 +88,7 @@ export function Meta({ r }) {
 }
 
 // List row used in category / search / favorites lists.
-export function RecipeRow({ recipe: r, showCat = false, extra }) {
+export function RecipeRow({ recipe: r, showCat = false, extra, after }) {
   const s = state;
   const selected = s.selection.has(r.id);
   const cat = catOf(r);
@@ -108,6 +108,7 @@ export function RecipeRow({ recipe: r, showCat = false, extra }) {
       </div>
     </a>
     ${!s.selecting && html`<${HeartButton} recipe=${r} size=${22} />`}
+    ${!s.selecting && after}
   </li>`;
 }
 

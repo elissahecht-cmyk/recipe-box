@@ -168,6 +168,30 @@ function imageInUse(imgId, exceptRecipeId) {
   return state.recipes.some((r) => r.id !== exceptRecipeId && (r.hero_image === imgId || (r.original_photos || []).includes(imgId)));
 }
 
+// "Most cooked": count how often a recipe is opened (once per ~2 minutes, so
+// flipping back and forth doesn't count twice). Not an edit, so updated_at stays.
+export async function recordOpen(id) {
+  const r = getRecipe(id); if (!r) return;
+  const now = Date.now();
+  if (r.last_opened && now - Date.parse(r.last_opened) < 120000) return;
+  const rec = { ...r, open_count: (r.open_count || 0) + 1, last_opened: new Date(now).toISOString() };
+  await idb.put('recipes', rec);
+  setState({ recipes: state.recipes.map((x) => (x.id === id ? rec : x)) });
+}
+// Take a recipe off the automatic list (an accidental open) — or put it back.
+export async function hideFromMostCooked(id, hidden = true) {
+  const r = getRecipe(id); if (!r) return;
+  const rec = { ...r, most_cooked_hidden: hidden };
+  await idb.put('recipes', rec);
+  setState({ recipes: state.recipes.map((x) => (x.id === id ? rec : x)) });
+}
+export const MOST_COOKED_MIN = 2;
+export function mostCooked(recipes, limit = 20) {
+  return recipes.filter((r) => !r.is_favorite && !r.most_cooked_hidden && (r.open_count || 0) >= MOST_COOKED_MIN)
+    .sort((a, b) => (b.open_count || 0) - (a.open_count || 0) || (b.last_opened || '').localeCompare(a.last_opened || ''))
+    .slice(0, limit);
+}
+
 export async function toggleFavorite(id) {
   const r = getRecipe(id);
   if (!r) return;
