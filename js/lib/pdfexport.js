@@ -69,7 +69,8 @@ async function heroJpeg(ref) {
 }
 
 // ---------------------------------------------------------------------------
-export async function makePdf({ recipes, categories, title = 'My Recipes', subtitle = '', includePhotos = true, paper = 'letter', dividers = true, onProgress }) {
+// plain: just the recipes, each starting on a fresh page (for printing) — no cover, contents or dividers
+export async function makePdf({ recipes, categories, title = 'My Recipes', subtitle = '', includePhotos = true, paper = 'letter', dividers = true, plain = false, onProgress }) {
   const { lib, fontBytes } = await libs();
   const { PDFDocument, rgb, LineCapStyle } = lib;
   const doc = await PDFDocument.create();
@@ -258,16 +259,18 @@ export async function makePdf({ recipes, categories, title = 'My Recipes', subti
   };
 
   // ---- single recipe: shrink to fit one page if we can ----
-  if (single) {
-    const r = recipes[0];
-    let lay = layoutRecipe(r, 1);
-    for (let k = 0.96; lay.pages.length > 1 && k >= 0.8; k -= 0.04) lay = layoutRecipe(r, k);
-    lay.pages.forEach((ops, i) => {
-      const p = doc.addPage([PW, PH]);
-      ops.forEach((fn) => fn(p));
-      footer(p, lay.source, lay.pages.length > 1 ? `${i + 1} / ${lay.pages.length}` : null);
+  if (single || plain) {
+    recipes.forEach((r, n) => {
+      onProgress?.(`Typesetting ${n + 1} of ${recipes.length}…`, 0.4 + (n / recipes.length) * 0.55);
+      let lay = layoutRecipe(r, 1);
+      for (let k = 0.96; lay.pages.length > 1 && k >= 0.8; k -= 0.04) lay = layoutRecipe(r, k);
+      lay.pages.forEach((ops, i) => {
+        const p = doc.addPage([PW, PH]);
+        ops.forEach((fn) => fn(p));
+        footer(p, lay.source, lay.pages.length > 1 ? `${i + 1} / ${lay.pages.length}` : null);
+      });
     });
-    doc.setTitle(clean(r.title));
+    doc.setTitle(clean(single ? recipes[0].title : title));
   } else {
     // ---- cookbook ----
     onProgress?.('Laying out pages…', 0.5);

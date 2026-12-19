@@ -11,6 +11,7 @@ import { PhotoImport, LineSorter, pickFiles } from './views/importPhoto.js';
 import { CameraView } from './views/camera.js';
 import { More, CategoriesManager, BackupView, ExportPresets, AboutView, SelectionView } from './views/more.js';
 import { ExportSheet } from './views/exportSheet.js';
+import { PrintButton } from './views/printButton.js';
 import { stopSelecting, openExport } from './actions.js';
 
 function applyTheme(pref) {
@@ -38,10 +39,14 @@ function TabBar({ path }) {
 
 function SelectionBar() {
   const n = state.selection.size;
+  // in category order, the way they'd be printed
+  const picked = state.categories.flatMap((c) => state.recipes.filter((r) => r.category === c.id && state.selection.has(r.id)))
+    .concat(state.recipes.filter((r) => state.selection.has(r.id) && !state.categories.some((c) => c.id === r.category)));
   return html`<div class="selbar" role="toolbar" aria-label="Selection">
     <button class="icon-btn" aria-label="Done selecting" onClick=${() => stopSelecting(true)}><${Icon} name="x" /></button>
     <div class="count">${n ? `${n} picked` : 'Tap to pick'}<small>Browse anywhere</small></div>
     ${n > 0 && html`<button class="icon-btn" aria-label="Review selection" onClick=${() => go('/selection')}><${Icon} name="eye" /></button>`}
+    <${PrintButton} recipes=${picked} label="" class="icon-btn" size=${21} prepareDelay=${1500} />
     <button class="btn primary small" disabled=${!n} onClick=${() => openExport({ ids: [...state.selection], fromSelection: true })}><${Icon} name="book" size=${18} /> Cookbook</button>
   </div>`;
 }

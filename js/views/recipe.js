@@ -5,6 +5,7 @@ import { TopBar, Thumb, HeartButton, Sheet, Empty, confirmDialog, catOf, subName
 import { prettyAmount, scaleAmount, formatMinutes, servingsNumber, domainOf } from '../lib/format.js';
 import { go } from '../router.js';
 import { openExport, openViewer } from '../actions.js';
+import { PrintButton } from './printButton.js';
 
 const SCALES = [0.25, 0.5, 1, 1.5, 2, 3, 4];
 function isStepHeading(s) { return /:$/.test(s.trim()) && s.length < 60; }
@@ -45,7 +46,7 @@ export function RecipeView({ id }) {
     <div class="hero" style=${`--c:${cat.color}`}>
       <${Thumb} recipe=${r} big />
       <${TopBar} transparent back="/" right=${html`
-        <button class="icon-btn on-photo" aria-label="Export PDF" onClick=${() => openExport({ ids: [r.id], single: true })}><${Icon} name="printer" size=${20} /></button>
+        <${PrintButton} recipes=${[r]} label="" class="icon-btn on-photo" size=${20} prepareDelay=${0} />
         <button class="icon-btn on-photo" aria-label="More" onClick=${() => setMenu(true)}><${Icon} name="more" size=${22} stroke=${3} /></button>`} />
       ${photos.length > 0 && html`<button class="btn small ghost photo-count" onClick=${() => openViewer(photos, 0)}><${Icon} name="image" size=${16} /> Original${photos.length > 1 ? ` (${photos.length})` : ''}</button>`}
     </div>
@@ -63,6 +64,7 @@ export function RecipeView({ id }) {
       </div>
       <div class="cook-cta">
         <button class="btn primary" onClick=${() => go(`/r/${r.id}/cook${factor !== 1 ? '?x=' + factor : ''}`)}><${Icon} name="flame" /> Start cooking</button>
+        <${PrintButton} recipes=${[r]} class="btn ghost print-btn" prepareDelay=${0} />
         <${HeartButton} recipe=${r} size=${26} class="btn ghost" />
       </div>
 
@@ -94,7 +96,7 @@ export function RecipeView({ id }) {
     <${Sheet} open=${menu} onClose=${() => setMenu(false)} title=${r.title}>
       <ul class="menu">
         <li><button class="menu-item" onClick=${() => { setMenu(false); go(`/edit/${r.id}`); }}><span class="ic"><${Icon} name="pencil" size=${18} /></span><span class="grow">Edit recipe</span></button></li>
-        <li><button class="menu-item" onClick=${() => { setMenu(false); openExport({ ids: [r.id], single: true }); }}><span class="ic"><${Icon} name="printer" size=${18} /></span><span class="grow">Print or save as PDF</span></button></li>
+        <li><button class="menu-item" onClick=${() => { setMenu(false); openExport({ ids: [r.id], single: true }); }}><span class="ic"><${Icon} name="printer" size=${18} /></span><span class="grow">PDF options<small>Paper size, photo, file name</small></span></button></li>
         <li><button class="menu-item" onClick=${select}><span class="ic"><${Icon} name="selectAll" size=${18} /></span><span class="grow">Add to a cookbook selection<small>Collect recipes from anywhere, then export them together</small></span></button></li>
         <li><button class="menu-item" onClick=${duplicate}><span class="ic"><${Icon} name="layers" size=${18} /></span><span class="grow">Duplicate</span></button></li>
         ${photos.length > 0 && html`<li><button class="menu-item" onClick=${() => { setMenu(false); openViewer(photos, 0); }}><span class="ic"><${Icon} name="image" size=${18} /></span><span class="grow">View original photo${photos.length > 1 ? 's' : ''}</span></button></li>`}

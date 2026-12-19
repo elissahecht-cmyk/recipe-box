@@ -535,3 +535,49 @@ img.cover { width: 100%; height: 100%; object-fit: cover; display: block; }
 .fav-hidden { margin-top: 10px; font-size: 14px; color: var(--ink-2); }
 .fav-hidden summary { cursor: pointer; padding: 6px 2px; }
 .fh-row { display: flex; justify-content: space-between; align-items: center; padding: 4px 2px; border-bottom: 1px solid var(--line); }
+
+.cook-cta .print-btn { flex: none; padding: 0 16px; }
+#print-root { display: none; }
+
+/* ---------- printing ---------- */
+@media print {
+  @page { margin: 16mm 15mm; }
+  *, *::before, *::after { animation: none !important; transition: none !important; box-shadow: none !important; text-shadow: none !important; }
+  :root, :root[data-theme='dark'] { --bg: #fff; --card: #fff; --ink: #111; --ink-2: #333; --ink-3: #555; --line: #ccc; color-scheme: light; }
+  html, body { background: #fff !important; color: #111 !important; font-size: 11.5pt; }
+  /* the print-only copy (Print button) */
+  body.printing #app, body.printing .toast, body.printing .sheet-backdrop, body.printing .dialog-backdrop { display: none !important; }
+  body.printing #print-root { display: block; }
+  .pr-recipe { font-family: Georgia, 'Times New Roman', serif; color: #111; break-after: page; }
+  .pr-recipe:last-child { break-after: auto; }
+  .pr-cat { font: 600 9pt var(--ui); letter-spacing: .12em; text-transform: uppercase; color: #666; }
+  .pr-recipe h1 { font-family: var(--display); font-size: 24pt; margin: 2pt 0 6pt; line-height: 1.1; }
+  .pr-facts { font: 10pt var(--ui); color: #444; margin-bottom: 12pt; padding-bottom: 8pt; border-bottom: 0.75pt solid #bbb; }
+  .pr-cols { display: grid; grid-template-columns: 34% 1fr; gap: 20pt; }
+  .pr-recipe h2 { font: 700 10pt var(--ui); letter-spacing: .1em; text-transform: uppercase; margin: 0 0 6pt; color: #333; }
+  .pr-ing ul { list-style: none; margin: 0; padding: 0; }
+  .pr-ing li { margin: 0 0 4pt; line-height: 1.3; break-inside: avoid; }
+  .pr-ing li.h { font-weight: 700; margin-top: 8pt; }
+  .pr-steps ol { margin: 0; padding-left: 16pt; }
+  .pr-steps li { margin: 0 0 7pt; line-height: 1.4; break-inside: avoid; }
+  .pr-notes { white-space: pre-wrap; font-style: italic; margin: 0; }
+  .pr-steps h2:not(:first-child) { margin-top: 12pt; }
+  .pr-src { margin-top: 14pt; font: italic 9pt var(--ui); color: #666; }
+  /* Printing the recipe page itself (⌘P / Share › Print): just the recipe */
+  .topbar, .tabbar, .selbar, .toast, .cook-cta, .scaler, .originals, .photo-count, .icon-btn, .tools, .source-link .icon,
+  .hero .on-photo, .detail-foot, .snap-btn, .sheet-backdrop, .dialog-backdrop, .viewer { display: none !important; }
+  .view { padding: 0 !important; max-width: none !important; }
+  #app { max-width: none !important; }
+  .hero { height: auto !important; max-height: 2.4in; overflow: hidden; border-radius: 0; box-shadow: none; }
+  .detail { margin: 0 !important; padding: 0 !important; background: #fff !important; box-shadow: none !important; border-radius: 0 !important; }
+  .detail h1 { font-size: 24pt; }
+  .detail h2 { font-size: 13pt; margin-top: 14pt; break-after: avoid; }
+  .ing-list li, .steps li { break-inside: avoid; }
+  .hero:has(.placeholder), .tags { display: none !important; }
+  .ing-list li { padding: 2.5pt 0 !important; min-height: 0 !important; border: 0 !important; }
+  .steps li { margin-bottom: 6pt !important; }
+  .notes { background: none !important; border: 0 !important; padding: 0 !important; font-style: italic; }
+  .facts { margin: 6pt 0 !important; }
+  .tag { border: 0.5pt solid #bbb; background: none !important; }
+  a { color: inherit !important; }
+}
