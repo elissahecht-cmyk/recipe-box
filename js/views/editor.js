@@ -1,6 +1,6 @@
 import { html, useState, useEffect, useMemo, useRef } from '../../vendor/preact-htm.js';
 import { Icon } from '../icons.js';
-import { state, getRecipe, saveRecipe, saveImage, deleteRecipe, toast, discardImages } from '../store.js';
+import { state, getRecipe, saveRecipe, saveImage, deleteRecipe, toast, discardImages, addSubcategory, useStore } from '../store.js';
 import { TopBar, Img, Empty, confirmDialog, goBack } from '../ui.js';
 import { parseIngredient, ingredientToLine, parseDuration, prettyAmount, guessCategory, guessSubcategory } from '../lib/format.js';
 import { stepsFromText, stepsToText, joinWrappedLines, cleanIngredientText, cleanOcrLine } from '../lib/textparse.js';
@@ -28,7 +28,7 @@ export function EditorRoute({ id, isNew, isReview, defaults }) {
 }
 
 function Editor({ initial, review }) {
-  const s = state;
+  const s = useStore();
   const start = useMemo(() => {
     const r = { ...blank(), ...initial };
     if (!r.category) {
@@ -61,6 +61,12 @@ function Editor({ initial, review }) {
   const photos = r.original_photos || [];
   const queueLeft = review && drafts.queueTotal > 1 ? drafts.queue.length : 0;
 
+  const newSub = async () => {
+    const name = await confirmDialog({ title: `New subcategory in ${cat?.name || 'this category'}`, input: true, placeholder: 'e.g. Tofu', confirm: 'Add' });
+    if (!name) return;
+    const id = await addSubcategory(r.category, name);
+    if (id) { set({ subcategory: id }); toast(`Added “${name}” to ${cat.name}`); }
+  };
   const addTag = (t) => {
     t = t.trim().toLowerCase().replace(/^#/, '');
     if (t && !r.tags.includes(t)) set({ tags: [...r.tags, t] });
@@ -88,7 +94,7 @@ function Editor({ initial, review }) {
         prep_time: parseDuration(r.prep_time),
         cook_time: parseDuration(r.cook_time),
       };
-      delete rec._key; delete rec._suggestedTags; delete rec._keywords;
+      delete rec._key; delete rec._suggestedTags; delete rec._keywords; delete rec._scan;
       const saved = await saveRecipe(rec);
       dirty.current = false;
       if (review && drafts.queue.length && drafts.onNext) {
@@ -127,24 +133,24 @@ function Editor({ initial, review }) {
       </div>
     </div>`}
 
+    ${initial._scan?.quality === 'fair' && html`<div class="banner warn" style="margin:0 0 12px"><${Icon} name="eye" size=${20} /><div><b>Some words may be off.</b> The photo was only partly clear — check the text against it before saving.</div></div>`}
+    ${initial._scan?.typed && html`<div class="banner" style="margin:0 0 12px"><${Icon} name="pencil" size=${20} /><div>Type the recipe in while looking at the photo above. Tap it to make it bigger.</div></div>`}
+    ${initial._scan && !initial._scan.typed && drafts.sort?.lines?.length > 0 && html`<p class="hint" style="margin:0 2px 10px">Lines landed in the wrong places? <button class="text-btn" style="padding:2px" onClick=${() => go('/add/sort')}>Sort them line by line</button></p>`}
     ${review && html`<p class="hint" style="margin:0 2px 14px">Check everything against the original, fix anything that came through wrong, then save.${queueLeft ? html` <button class="text-btn" style="padding:4px" onClick=${skipRecipe}>Skip this one</button>` : ''}</p>`}
 
     <label class="field"><span class="label">Title</span>
       <textarea class="input" rows=${autoRows(r.title, 26)} style="font-family:var(--display);font-size:21px;font-weight:600;resize:none;field-sizing:content" value=${r.title} onInput=${(e) => set({ title: e.target.value })} placeholder="Grandma's apple cake" />
     </label>
 
-    <div class="grid-2">
-      <label class="field"><span class="label">Category</span>
-        <select class="input" value=${r.category} onChange=${(e) => set({ category: e.target.value, subcategory: null })}>
-          ${s.categories.map((c) => html`<option value=${c.id}>${c.name}</option>`)}
-        </select>
-      </label>
-      <label class="field"><span class="label">Subcategory</span>
-        <select class="input" value=${r.subcategory || ''} onChange=${(e) => set({ subcategory: e.target.value || null })} disabled=${!cat?.subcategories?.length}>
-          <option value="">${cat?.subcategories?.length ? '— none —' : 'None yet'}</option>
-          ${(cat?.subcategories || []).map((x) => html`<option value=${x.id}>${x.name}</option>`)}
-        </select>
-      </label>
+    <div class="field"><span class="label">Category <small class="kbd-hint">Alt+1…9</small></span>
+      <div class="chip-pick" role="radiogroup" aria-label="Category">
+        ${s.categories.map((c, i) => html`<button type="button" role="radio" aria-checked=${r.category === c.id} class=${'cpick' + (r.category === c.id ? ' on' : '')} style=${`--c:${c.color}`} onClick=${() => set({ category: c.id, subcategory: null })}>
+          <${Icon} name=${c.icon} size=${16} /> ${c.name}</button>`)}
+      </div>
+      <div class="chip-pick sub" role="radiogroup" aria-label="Subcategory">
+        ${(cat?.subcategories || []).map((x) => html`<button type="button" role="radio" aria-checked=${r.subcategory === x.id} class=${'cpick small' + (r.subcategory === x.id ? ' on' : '')} style=${`--c:${cat.color}`} onClick=${() => set({ subcategory: r.subcategory === x.id ? null : x.id })}>${x.name}</button>`)}
+        <button type="button" class="cpick small add" onClick=${newSub}><${Icon} name="plus" size=${14} /> New subcategory</button>
+      </div>
     </div>
 
     <div class="field"><span class="label">Tags</span>

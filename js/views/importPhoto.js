@@ -4,8 +4,9 @@ import { saveImage, toast, discardImages } from '../store.js';
 import { TopBar, Spinner, Progress, Empty, confirmDialog, goBack } from '../ui.js';
 import { go } from '../router.js';
 import { drafts, setDraft, setQueue, clearQueue } from '../drafts.js';
-import { fileToCanvas, rotate90, cropCanvas, prepareForOcr, canvasToBlob, drawScaled } from '../lib/image.js';
-import { recognize } from '../lib/ocr.js';
+import { rotate90, canvasToBlob, drawScaled } from '../lib/image.js';
+import { recognize, readPrepared } from '../lib/ocr.js';
+import { loadPhoto, findPage, warpColor, prepareScan } from '../lib/scan.js';
 import { openPdf, pageText, renderPage } from '../lib/pdfimport.js';
 import { classifyText, linesToRecipe } from '../lib/textparse.js';
 import { openViewer } from '../actions.js';
@@ -19,7 +20,7 @@ export function pickFiles(camera) {
     if (camera) input.capture = 'environment';
     else input.multiple = true;
     input.style.display = 'none';
-    input.onchange = () => { clearQueue(); drafts.pdf = null; drafts.pendingGroup = null; drafts.files = [...input.files]; resolve(drafts.files); input.remove(); };
+    input.onchange = () => { clearQueue(); drafts.pdf = null; drafts.scan = null; drafts.pendingGroup = null; drafts.files = [...input.files]; resolve(drafts.files); input.remove(); };
     input.addEventListener('cancel', () => { resolve([]); input.remove(); });
     document.body.appendChild(input);
     input.click();
@@ -30,130 +31,161 @@ const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || ''
 
 export function PhotoImport() {
   const files = drafts.files || [];
+  if (!files.length && drafts.scan?.pages) return html`<${ScanFlow} files=${[]} />`;
   if (!files.length) return html`<main class="view no-tabs"><${TopBar} title="Scan a recipe" /><${Empty} icon="camera" title="No photo chosen">Go back and tap + to take or pick a photo.</${Empty}></main>`;
   const pdf = files.find(isPdf);
   if (pdf) return html`<${PdfImport} file=${pdf} key=${pdf.name + pdf.size} />`;
-  return html`<${ScanPrep} files=${files.filter((f) => !isPdf(f))} key=${files.length + (files[0]?.name || '')} />`;
+  return html`<${ScanFlow} files=${files.filter((f) => !isPdf(f))} />`;
 }
 
-// ---------- photo prep: rotate, crop, straighten, clean up ----------
-function ScanPrep({ files }) {
-  const [pages, setPages] = useState(null); // [{ src: canvas, prepared: {canvas, angle} }]
-  const [cur, setCur] = useState(0);
-  const [view, setView] = useState('clean');
-  const [bw, setBw] = useState(false);
-  const [cropping, setCropping] = useState(false);
-  const [busy, setBusy] = useState('Opening photo…');
-  const [ocr, setOcr] = useState(null);
-  const addRef = useRef();
+// ---------- photos: crop → read → check → editor ----------
+// Pages are kept small in memory (a preview + the file); the full-size photo is
+// only decoded while that page is being read.
+async function makePage(file) {
+  const full = await loadPhoto(file, 1600);
+  const preview = drawScaled(full, 1400);
+  const q = findPage(preview);
+  return { file, preview, turn: 0, quad: q ? q.map((p) => ({ x: p.x / preview.width, y: p.y / preview.height })) : null, auto: !!q };
+}
+const WHOLE = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
 
-  const prep = (src, crisp = bw) => prepareForOcr(src, { bw: crisp });
-  const loadFiles = async (list, existing = []) => {
-    setBusy('Straightening and sharpening…');
-    await new Promise((r) => setTimeout(r, 30));
-    const out = [...existing];
-    for (const f of list) {
-      try {
-        const src = await fileToCanvas(f, 2400);
-        out.push({ src, prepared: prep(src) });
-      } catch (e) { toast(e.message); }
-    }
-    setPages(out); setBusy(null);
-    return out;
-  };
-  useEffect(() => { loadFiles(files); }, []);
+function ScanFlow({ files }) {
+  const st = drafts.scan || (drafts.scan = { pages: null, cur: 0, crisp: false });
+  const [, force] = useState(0);
+  const rerender = () => force((n) => n + 1);
+  const [stage, setStage] = useState(st.pages ? 'crop' : 'load'); // load | crop | reading | poor
+  const [prog, setProg] = useState(null);
+  const [result, setResult] = useState(null);
 
-  const update = async (fn) => {
-    setBusy('Updating…');
-    await new Promise((r) => setTimeout(r, 30));
-    const next = [...pages];
-    const src = fn(next[cur].src);
-    next[cur] = { src, prepared: prep(src) };
-    setPages(next); setBusy(null);
+  useEffect(() => {
+    if (st.pages && !files.length) return;
+    (async () => {
+      const add = [];
+      for (const f of files) { try { add.push(await makePage(f)); } catch (e) { toast(e.message); } }
+      st.pages = [...(st.pages || []), ...add];
+      if (add.length && st.pages.length > add.length) st.cur = st.pages.length - add.length;
+      drafts.files = [];
+      if (!st.pages.length) { drafts.scan = null; goBack('/'); return; }
+      setStage('crop');
+    })();
+  }, []);
+
+  const pages = st.pages || [];
+  const page = pages[st.cur];
+
+  const rotate = () => {
+    const p = page; p.preview = rotate90(p.preview, 1); p.turn = (p.turn + 90) % 360;
+    const q = findPage(p.preview);
+    p.quad = q ? q.map((c) => ({ x: c.x / p.preview.width, y: c.y / p.preview.height })) : null; p.auto = !!q;
+    rerender();
   };
-  const toggleBw = async () => {
-    const v = !bw; setBw(v); setBusy('Updating…');
-    await new Promise((r) => setTimeout(r, 30));
-    setPages(pages.map((p) => ({ ...p, prepared: prep(p.src, v) }))); setBusy(null);
-  };
-  const addPage = async (e) => {
-    const list = [...(e.target.files || [])]; e.target.value = '';
-    if (!list.length) return;
-    const out = await loadFiles(list, pages);
-    setCur(out.length - 1);
-  };
-  const removePage = async () => {
-    if (pages.length === 1) return;
-    const next = pages.filter((_, i) => i !== cur);
-    setPages(next); setCur(Math.max(0, cur - 1));
+  const removePage = () => { pages.splice(st.cur, 1); st.cur = Math.max(0, st.cur - 1); if (!pages.length) { drafts.scan = null; goBack('/'); } else rerender(); };
+  const addPage = () => { st.adding = true; go('/add/camera'); };
+  const cancel = async () => {
+    if (await confirmDialog({ title: 'Stop scanning?', message: 'These photos won’t be saved.', confirm: 'Stop', danger: true })) { drafts.scan = null; goBack('/'); }
   };
 
-  const readText = async () => {
+  const read = async () => {
+    setStage('reading');
+    const photos = []; const texts = []; let worst = null; const cleaned = []; let title = null;
     try {
-      const photos = [];
-      let text = '';
       for (let i = 0; i < pages.length; i++) {
-        setOcr({ label: 'Saving original photo…', p: 0, page: i });
-        const orig = drawScaled(pages[i].src, 2000);
-        photos.push(await saveImage(await canvasToBlob(orig, 'image/jpeg', 0.85)));
-        orig.width = 0;
-        const { text: t } = await recognize(pages[i].prepared.canvas, (label, p) => setOcr({ label, p, page: i }));
-        text += (text ? '\n\n' : '') + t;
+        const p = pages[i];
+        const say = (label, f) => setProg({ label, p: (i + (f || 0)) / pages.length, page: i });
+        say('Opening the photo…', 0);
+        let full = await loadPhoto(p.file);
+        for (let t = 0; t < p.turn; t += 90) { const r = rotate90(full, 1); full.width = 0; full = r; }
+        const quad = (p.quad || WHOLE).map((c) => ({ x: c.x * full.width, y: c.y * full.height }));
+        say('Straightening and sharpening…', 0.05);
+        await new Promise((r) => setTimeout(r, 30));
+        const r = await readPrepared(full, { quad, crisp: st.crisp }, (label, f) => say(label, 0.05 + f * 0.9));
+        // keep the photo: the cropped page turned the way the reader found upright, and the untouched original
+        say('Saving the photo…', 0.97);
+        let flat = p.quad ? warpColor(full, quad, 2000) : drawScaled(full, 2000);
+        const quarter = ((Math.round((r.prepared.info.rot || 0) / 90) % 4) + 4) % 4;
+        for (let k = 0; k < quarter; k++) { const t = rotate90(flat, 1); flat.width = 0; flat = t; }
+        photos.push(await saveImage(await canvasToBlob(flat, 'image/jpeg', 0.85)));
+        if (p.quad) { const o = drawScaled(full, 2000); photos.push(await saveImage(await canvasToBlob(o, 'image/jpeg', 0.82))); o.width = 0; }
+        flat.width = 0;
+        full.width = 0;
+        texts.push(r.text);
+        if (!title && r.title) title = r.title;
+        cleaned.push(r.prepared.canvas);
+        if (!worst || r.quality.score < worst.score) worst = { ...r.quality, page: i };
       }
-      const { lines, meta } = classifyText(text);
-      drafts.sort = { lines, meta, photos, source: 'photo' };
-      setOcr(null);
-      go('/add/sort', { replace: true });
     } catch (e) {
-      console.error(e);
-      setOcr(null);
-      toast(e.message || 'Something went wrong reading the photo');
+      console.error(e); await discardImages(photos); setStage('crop'); toast(e.message || 'Something went wrong reading the photo'); return;
     }
+    const res = { text: texts.join('\n\n'), photos, quality: worst, cleaned, title };
+    setResult(res);
+    if (worst.level === 'poor') setStage('poor'); else finish(res);
   };
 
-  if (ocr) {
-    const overall = (ocr.page + (ocr.p || 0)) / pages.length;
+  const finish = (res, { blank = false } = {}) => {
+    const { lines, meta } = classifyText(blank ? '' : res.text, { title: res.title });
+    drafts.sort = { lines, meta, photos: res.photos, source: 'photo' };
+    const recipe = blank ? {} : linesToRecipe(lines, { ...meta });
+    setDraft({ ...recipe, title: recipe.title || '', source: 'photo', source_url: '', original_photos: res.photos, hero_image: null, tags: [], _key: Math.random(),
+      _scan: { quality: blank ? null : res.quality.level, typed: blank } });
+    drafts.scan = null;
+    go('/review', { replace: true });
+  };
+  const retry = async () => { await discardImages(result.photos); setResult(null); setStage('crop'); };
+
+  if (stage === 'load') return html`<main class="view no-tabs"><${TopBar} title="Scan a recipe" /><${Spinner} label="Finding the page…" /></main>`;
+
+  if (stage === 'reading') {
     return html`<main class="view no-tabs"><${TopBar} title="Reading your recipe" back=${false} />
       <div style="padding:30px 10px;text-align:center">
         <div class="empty-icon" style="animation:spin 3s linear infinite"><${Icon} name="sparkle" size=${40} stroke=${1.4} /></div>
-        <${Progress} value=${overall} label=${`${ocr.label}${pages.length > 1 ? ` (page ${ocr.page + 1} of ${pages.length})` : ''}`} />
-        <p class="hint" style="margin-top:20px"><${Icon} name="lock" size=${13} style="display:inline;vertical-align:-2px" /> Reading happens right here on your phone. The first time takes a little longer while the reader loads.</p>
+        <${Progress} value=${prog?.p || 0} label=${`${prog?.label || 'Getting ready…'}${pages.length > 1 && prog ? ` (page ${prog.page + 1} of ${pages.length})` : ''}`} />
+        <p class="hint" style="margin-top:20px"><${Icon} name="lock" size=${13} style="display:inline;vertical-align:-2px" /> Reading happens right here on your device. The first time takes a little longer while the reader loads.</p>
       </div></main>`;
   }
-  if (!pages) return html`<main class="view no-tabs"><${TopBar} title="Scan a recipe" /><${Spinner} label=${busy} /></main>`;
-  const page = pages[cur];
-  const shown = view === 'clean' ? page.prepared.canvas : page.src;
 
-  return html`<main class="view no-tabs">
-    <${TopBar} title="Get the page ready" sub=${pages.length > 1 ? `Page ${cur + 1} of ${pages.length}` : null} />
-    ${cropping
-      ? html`<${Cropper} canvas=${page.src} onDone=${(rect) => { setCropping(false); if (rect) update((c) => cropCanvas(c, rect)); }} />`
-      : html`<div class="scan-stage" onClick=${() => setView(view === 'clean' ? 'orig' : 'clean')}>
-          <${CanvasView} canvas=${shown} />
-          ${busy && html`<div style="position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.35)"><div class="spinner" /></div>`}
-        </div>
-        <div class="compare"><div class="seg" style="width:100%">
-          <button class=${view === 'orig' ? 'on' : ''} onClick=${() => setView('orig')}>Original</button>
-          <button class=${view === 'clean' ? 'on' : ''} onClick=${() => setView('clean')}><${Icon} name="wand" size=${15} /> Cleaned up</button>
-        </div></div>
-        <p class="hint" style="text-align:center">${page.prepared.angle ? `Straightened by ${Math.abs(page.prepared.angle).toFixed(1)}° · ` : ''}Lighting and contrast evened out for reading</p>
-        <div class="tools" style="justify-content:center;margin:10px 0">
-          <button onClick=${() => update((c) => rotate90(c, -1))}><${Icon} name="rotate" size=${16} /> Rotate</button>
-          <button onClick=${() => update((c) => rotate90(c, 1))}><${Icon} name="rotateR" size=${16} /> Rotate</button>
-          <button onClick=${() => setCropping(true)}><${Icon} name="crop" size=${16} /> Crop</button>
-          <button onClick=${toggleBw} style=${bw ? 'background:var(--accent);color:#fff' : ''}><${Icon} name="sun" size=${16} /> Extra crisp</button>
-          ${pages.length > 1 && html`<button onClick=${removePage}><${Icon} name="trash" size=${16} /> Remove page</button>`}
-        </div>
-        <div class="page-strip">
-          ${pages.map((p, i) => html`<button class=${i === cur ? 'on' : ''} onClick=${() => setCur(i)} aria-label=${'Page ' + (i + 1)}><${CanvasView} canvas=${p.src} thumb /></button>`)}
-          <label class="add-page" style="flex:none;width:62px;height:80px;border-radius:10px;display:grid;place-items:center;border:2px dashed var(--line);color:var(--ink-3)" aria-label="Add another page">
-            <${Icon} name="plus" /><input ref=${addRef} type="file" accept="image/*" multiple hidden onChange=${addPage} />
-          </label>
-        </div>
-        <p class="hint">Recipe continues on another page or card? Tap <b>+</b> to add it — the pages are read together.</p>
-        <div class="editor-actions">
-          <button class="btn primary" onClick=${readText} disabled=${!!busy}><${Icon} name="sparkle" /> Read the text</button>
-        </div>`}
+  if (stage === 'poor') {
+    const q = result.quality;
+    return html`<main class="view no-tabs">
+      <${TopBar} title="Hmm, that didn’t read well" back=${false} />
+      <div class="card poor-read">
+        <div class="pr-icon"><${Icon} name="eye" size=${28} /></div>
+        <h3>This photo didn't read well${pages.length > 1 ? ` (page ${q.page + 1})` : ''}</h3>
+        <p>Rather than fill your recipe with jumbled text, I've stopped here. ${q.reasons.length ? `The reader says ${q.reasons.join(', and ')}.` : ''}</p>
+        <ul class="pr-tips">
+          <li>Fill the frame with the recipe and hold the phone flat above it</li>
+          <li>More light, no shadow from your phone — near a window is best</li>
+          <li>Hold steady a second so it's sharp; tap the text to focus</li>
+          <li>Handwriting can't be read on the device — type those in</li>
+        </ul>
+        <details><summary>What the reader saw</summary><${CanvasView} canvas=${result.cleaned[q.page]} /></details>
+      </div>
+      <div class="pr-actions">
+        <button class="btn primary block" onClick=${async () => { await discardImages(result.photos); drafts.scan = null; st.pages = null; go('/add/camera', { replace: true }); }}><${Icon} name="camera" /> Retake the photo</button>
+        <button class="btn ghost block" onClick=${retry}><${Icon} name="crop" /> Adjust the crop and try again</button>
+        <button class="btn ghost block" onClick=${() => finish(result, { blank: true })}><${Icon} name="pencil" /> Type it in, with the photo alongside</button>
+        <button class="text-btn" style="margin:6px auto;display:block" onClick=${() => finish(result)}>Use what it found anyway</button>
+      </div>
+    </main>`;
+  }
+
+  // crop & confirm
+  return html`<main class="view no-tabs scan-crop">
+    <${TopBar} left=${html`<button class="text-btn" onClick=${cancel}>Cancel</button>`} title=${pages.length > 1 ? `Page ${st.cur + 1} of ${pages.length}` : 'Crop to the recipe'} />
+    <${QuadCropper} key=${st.cur + ':' + page.turn} canvas=${page.preview} quad=${page.quad || WHOLE} onChange=${(q) => { page.quad = q; page.auto = false; }} />
+    <p class="hint" style="text-align:center;margin:6px 0">${page.auto ? 'I found the page — drag the corners if it’s not quite right.' : 'Drag the corners to the edges of the recipe.'}</p>
+    <div class="tools" style="justify-content:center;margin:6px 0 10px">
+      <button onClick=${rotate}><${Icon} name="rotateR" size=${16} /> Rotate</button>
+      <button onClick=${() => { page.quad = null; page.auto = false; rerender(); }}><${Icon} name="expand" size=${16} /> Whole photo</button>
+      <button onClick=${() => { st.crisp = !st.crisp; rerender(); }} class=${st.crisp ? 'on' : ''}><${Icon} name="sun" size=${16} /> Extra crisp</button>
+      ${pages.length > 1 && html`<button onClick=${removePage}><${Icon} name="trash" size=${16} /> Remove</button>`}
+    </div>
+    <div class="page-strip">
+      ${pages.map((p, i) => html`<button class=${i === st.cur ? 'on' : ''} onClick=${() => { st.cur = i; rerender(); }} aria-label=${'Page ' + (i + 1)}><${CanvasView} canvas=${p.preview} thumb /></button>`)}
+      <button class="add-page" onClick=${addPage} aria-label="Add another page"><${Icon} name="plus" /><small>Page</small></button>
+    </div>
+    <div class="editor-actions">
+      <button class="btn primary" onClick=${read}><${Icon} name="sparkle" /> ${pages.length > 1 ? `Read all ${pages.length} pages` : 'Read the recipe'}</button>
+    </div>
   </main>`;
 }
 
@@ -171,42 +203,32 @@ function CanvasView({ canvas, thumb }) {
   return html`<div ref=${ref} style=${thumb ? 'width:100%;height:100%' : 'display:grid;place-items:center'} />`;
 }
 
-// Simple rectangular crop with four draggable corners.
-function Cropper({ canvas, onDone }) {
-  const imgRef = useRef();
-  const [box, setBox] = useState({ l: 0.04, t: 0.04, r: 0.96, b: 0.96 });
-  const [url] = useState(() => drawScaled(canvas, 1400).toDataURL('image/jpeg', 0.8));
-  const drag = useRef(null);
-  const down = (corner) => (e) => { e.preventDefault(); e.stopPropagation(); drag.current = corner; e.target.setPointerCapture?.(e.pointerId); };
+// Four free corners, so a page photographed at an angle comes out square.
+function QuadCropper({ canvas, quad, onChange }) {
+  const [q, setQ] = useState(quad);
+  const [url] = useState(() => canvas.toDataURL('image/jpeg', 0.82));
+  const box = useRef(); const drag = useRef(-1);
+  const down = (i) => (e) => { e.preventDefault(); drag.current = i; box.current.setPointerCapture?.(e.pointerId); };
   const move = (e) => {
-    if (!drag.current) return;
-    const rc = imgRef.current.getBoundingClientRect();
+    if (drag.current < 0) return;
+    const rc = box.current.getBoundingClientRect();
     const x = Math.min(1, Math.max(0, (e.clientX - rc.left) / rc.width)), y = Math.min(1, Math.max(0, (e.clientY - rc.top) / rc.height));
-    setBox((b) => {
-      const n = { ...b };
-      if (drag.current.includes('l')) n.l = Math.min(x, b.r - 0.08); else n.r = Math.max(x, b.l + 0.08);
-      if (drag.current.includes('t')) n.t = Math.min(y, b.b - 0.08); else n.b = Math.max(y, b.t + 0.08);
-      return n;
-    });
+    setQ((old) => { const n = old.map((p, j) => (j === drag.current ? { x, y } : p)); onChange(n); return n; });
   };
-  const up = () => { drag.current = null; };
-  const apply = () => onDone({ x: box.l * canvas.width, y: box.t * canvas.height, w: (box.r - box.l) * canvas.width, h: (box.b - box.t) * canvas.height });
-  return html`<div>
-    <div class="scan-stage" style="padding:18px" onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up}>
-      <div style="position:relative;display:inline-block">
-        <img ref=${imgRef} src=${url} style="max-width:100%;max-height:56vh;display:block" draggable="false" />
-        <div class="crop-box" style=${`left:${box.l * 100}%;top:${box.t * 100}%;width:${(box.r - box.l) * 100}%;height:${(box.b - box.t) * 100}%`}>
-          ${['tl', 'tr', 'bl', 'br'].map((c) => html`<i class=${c} onPointerDown=${down(c)} style="touch-action:none" />`)}
-        </div>
-      </div>
-    </div>
-    <p class="hint" style="text-align:center">Drag the corners to just the recipe.</p>
-    <div class="btn-row" style="margin-top:10px">
-      <button class="btn ghost" onClick=${() => onDone(null)}>Cancel</button>
-      <button class="btn primary" onClick=${apply}><${Icon} name="crop" size=${18} /> Crop</button>
+  const up = () => { drag.current = -1; };
+  const pts = q.map((p) => `${p.x * 100},${p.y * 100}`).join(' ');
+  return html`<div class="quad-stage">
+    <div class="quad-box" ref=${box} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up} style=${`aspect-ratio:${canvas.width}/${canvas.height};--ar:${canvas.width / canvas.height}`}>
+      <img src=${url} draggable="false" alt="Your photo" />
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+        <path d=${`M0,0H100V100H0Z M${pts.split(' ').join(' L')}Z`} fill="rgba(0,0,0,.5)" fill-rule="evenodd" />
+        <polygon points=${pts} fill="none" stroke="#fff" stroke-width="0.6" vector-effect="non-scaling-stroke" style="stroke-width:2.5px" />
+      </svg>
+      ${q.map((p, i) => html`<i class="qh" style=${`left:${p.x * 100}%;top:${p.y * 100}%`} onPointerDown=${down(i)} />`)}
     </div>
   </div>`;
 }
+
 
 // ---------- PDF ----------
 function PdfImport({ file }) {
@@ -228,8 +250,7 @@ function PdfImport({ file }) {
         small.width = 0;
         let t = await pageText(d, n);
         if (!t) {
-          const prepared = prepareForOcr(c).canvas;
-          t = (await recognize(prepared, (label, p) => setWork({ label: `Page ${n}: ${label}`, p: (k + p) / pagesNums.length }))).text;
+          t = (await readPrepared(c, {}, (label, p) => setWork({ label: `Page ${n}: ${label}`, p: (k + p) / pagesNums.length }))).text;
         }
         c.width = 0;
         text += (text ? '\n\n' : '') + t;

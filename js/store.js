@@ -3,7 +3,7 @@
 //   images   – photo blobs (hero images, original scans)
 //   meta     – categories, settings
 import { useEffect, useReducer } from '../vendor/preact-htm.js';
-import { DEFAULT_CATEGORIES, SAMPLE_RECIPES } from './defaults.js';
+import { DEFAULT_CATEGORIES, SAMPLE_RECIPES, slug } from './defaults.js';
 
 const DB_NAME = 'recipe-box';
 let dbp;
@@ -143,6 +143,18 @@ export async function saveSettings(patch) {
   setState({ settings });
 }
 export function getCategory(id) { return state.categories.find((c) => c.id === id); }
+
+// Add a subcategory (or find an existing one with the same name). Returns its id.
+export async function addSubcategory(catId, name) {
+  name = String(name || '').trim(); if (!name) return null;
+  const cat = getCategory(catId); if (!cat) return null;
+  const subs = cat.subcategories || [];
+  const same = subs.find((x) => x.name.toLowerCase() === name.toLowerCase());
+  if (same) return same.id;
+  let id = slug(name); while (subs.some((x) => x.id === id)) id += '-2';
+  await saveCategories(state.categories.map((c) => (c.id === catId ? { ...c, subcategories: [...subs, { id, name }] } : c)));
+  return id;
+}
 
 // Move every recipe in a category (or subcategory) somewhere else.
 export async function reassignRecipes(fromCat, fromSub, toCat, toSub) {

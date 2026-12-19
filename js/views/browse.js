@@ -35,6 +35,10 @@ export function Home() {
       </div>
     </div>
     <button class="search-pill" onClick=${() => go('/search')}><${Icon} name="search" size=${20} /> Search ${s.recipes.length} recipes, ingredients, tags…</button>
+    <button class="snap-btn" onClick=${() => go('/add/camera')}>
+      <span class="snap-ic"><${Icon} name="camera" size=${30} stroke=${2} /></span>
+      <span><b>Snap a recipe</b><small>Cookbook page or recipe card — one tap to the camera</small></span>
+    </button>
 
     ${hasSamples && !s.settings.dismissedSampleBanner && html`<div class="banner">
       <${Icon} name="sparkle" size=${20} />

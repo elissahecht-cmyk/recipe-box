@@ -8,6 +8,7 @@ import { RecipeView, CookMode, PhotoViewer } from './views/recipe.js';
 import { EditorRoute } from './views/editor.js';
 import { UrlImport } from './views/importUrl.js';
 import { PhotoImport, LineSorter, pickFiles } from './views/importPhoto.js';
+import { CameraView } from './views/camera.js';
 import { More, CategoriesManager, BackupView, ExportPresets, AboutView, SelectionView } from './views/more.js';
 import { ExportSheet } from './views/exportSheet.js';
 import { stopSelecting, openExport } from './actions.js';
@@ -58,6 +59,7 @@ function AddSheet() {
     const defaults = a?.defaults || {};
     close();
     if (key === 'url') go('/add/url');
+    else if (key === 'camera') go('/add/camera');
     else if (key === 'manual') go('/new' + (defaults.category ? `?cat=${defaults.category}${defaults.subcategory ? '&sub=' + defaults.subcategory : ''}` : ''));
     else {
       const files = await pickFiles(key === 'camera');
@@ -86,7 +88,7 @@ function Screen({ route }) {
     case 'favorites': return html`<${FavoritesView} />`;
     case 'search': return html`<${SearchView} />`;
     case 'selection': return html`<${SelectionView} />`;
-    case 'add': return b === 'url' ? html`<${UrlImport} />` : b === 'sort' ? html`<${LineSorter} />` : html`<${PhotoImport} />`;
+    case 'add': return b === 'url' ? html`<${UrlImport} />` : b === 'sort' ? html`<${LineSorter} />` : b === 'camera' ? html`<${CameraView} />` : html`<${PhotoImport} />`;
     case 'more':
       if (b === 'categories') return html`<${CategoriesManager} />`;
       if (b === 'backup') return html`<${BackupView} />`;
