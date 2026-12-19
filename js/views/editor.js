@@ -28,7 +28,9 @@ export function EditorRoute({ id, isNew, isReview, defaults }) {
   return html`<${Editor} initial=${r} key=${id} />`;
 }
 
-function Editor({ initial, review }) {
+const finePointer = () => matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+export function Editor({ initial, review, embedded = false, onDone, onCancel, saveLabel }) {
   const s = useStore();
   const start = useMemo(() => {
     const r = { ...blank(), ...initial };
@@ -100,6 +102,7 @@ function Editor({ initial, review }) {
       const saved = await saveRecipe(rec);
       dirty.current = false;
       if (queueId) await markSaved(queueId, saved);
+      if (onDone) { setDraft(null); onDone(saved); return; }
       if (review && drafts.queue.length && drafts.onNext) {
         toast(`Saved “${saved.title}”`);
         drafts.onNext();
@@ -113,6 +116,7 @@ function Editor({ initial, review }) {
   };
 
   const cancel = async () => {
+    if (onCancel) { onCancel(); return; }
     if (dirty.current || review) {
       const ok = await confirmDialog(r._queueId
         ? { title: 'Leave without saving?', message: 'It stays on the import list as “needs review”.', confirm: 'Leave' }
@@ -125,14 +129,31 @@ function Editor({ initial, review }) {
     setDraft(null);
     goBack('/');
   };
+  // Keyboard, for a computer: Enter (in a one-line box) or ⌘/Ctrl+Enter saves;
+  // Alt+1…9 picks the category, Alt+Shift+1…9 the subcategory.
+  const onKey = (e) => {
+    if (!finePointer() || e.defaultPrevented) return;
+    const t = e.target;
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); return; }
+    if (e.key === 'Enter' && !e.shiftKey && !e.altKey && ((t.tagName === 'INPUT' && t.type !== 'file' && !t.closest('.tag-input')) || t.dataset.enterSaves)) { e.preventDefault(); save(); return; }
+    const d = /^Digit([1-9])$/.exec(e.code);
+    if (e.altKey && d && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      const i = +d[1] - 1;
+      if (e.shiftKey) { const sub = cat?.subcategories?.[i]; if (sub) set({ subcategory: r.subcategory === sub.id ? null : sub.id }); }
+      else { const c = s.categories[i]; if (c) set({ category: c.id, subcategory: c.id === r.category ? r.subcategory : null }); }
+    }
+  };
+
   const skipRecipe = async () => { if (r._queueId) { if (drafts.onNext) drafts.onNext(); return; } await discardImages([r.hero_image, ...(r.original_photos || [])]); if (drafts.onNext) drafts.onNext(); };
 
-  return html`<main class="view no-tabs">
-    <${TopBar} left=${html`<button class="text-btn" onClick=${cancel}>Cancel</button>`} title=${review ? 'Review recipe' : initial.id ? 'Edit recipe' : 'New recipe'}
+  const Root = embedded ? 'div' : 'main';
+  return html`<${Root} class=${embedded ? 'editor-embedded' : 'view no-tabs'} onKeyDown=${onKey}>
+    ${!embedded && html`<${TopBar} left=${html`<button class="text-btn" onClick=${cancel}>Cancel</button>`} title=${review ? 'Review recipe' : initial.id ? 'Edit recipe' : 'New recipe'}
       sub=${queueLeft ? `${drafts.queueTotal - drafts.queue.length} of ${drafts.queueTotal}` : null}
-      right=${html`<button class="text-btn" onClick=${save} disabled=${saving}>Save</button>`} />
+      right=${html`<button class="text-btn" onClick=${save} disabled=${saving}>Save</button>`} />`}
 
-    ${photos.length > 0 && html`<div class=${'editor-photo ' + (photoOpen ? 'open' : 'collapsed')} onClick=${() => setPhotoOpen(!photoOpen)}>
+    ${!embedded && photos.length > 0 && html`<div class=${'editor-photo ' + (photoOpen ? 'open' : 'collapsed')} onClick=${() => setPhotoOpen(!photoOpen)}>
       <${Img} src=${photos[0]} alt="Original" />
       <div class="ep-bar">
         <button onClick=${(e) => { e.stopPropagation(); openViewer(photos, 0); }}><${Icon} name="expand" size=${14} /> Full screen</button>
@@ -143,19 +164,19 @@ function Editor({ initial, review }) {
     ${initial._scan?.quality === 'fair' && html`<div class="banner warn" style="margin:0 0 12px"><${Icon} name="eye" size=${20} /><div><b>Some words may be off.</b> The photo was only partly clear — check the text against it before saving.</div></div>`}
     ${initial._scan?.typed && html`<div class="banner" style="margin:0 0 12px"><${Icon} name="pencil" size=${20} /><div>Type the recipe in while looking at the photo above. Tap it to make it bigger.</div></div>`}
     ${initial._scan && !initial._scan.typed && drafts.sort?.lines?.length > 0 && html`<p class="hint" style="margin:0 2px 10px">Lines landed in the wrong places? <button class="text-btn" style="padding:2px" onClick=${() => go('/add/sort')}>Sort them line by line</button></p>`}
-    ${review && html`<p class="hint" style="margin:0 2px 14px">Check everything against the original, fix anything that came through wrong, then save.${queueLeft ? html` <button class="text-btn" style="padding:4px" onClick=${skipRecipe}>Skip this one</button>` : ''}</p>`}
+    ${review && !embedded && html`<p class="hint" style="margin:0 2px 14px">Check everything against the original, fix anything that came through wrong, then save.${queueLeft ? html` <button class="text-btn" style="padding:4px" onClick=${skipRecipe}>Skip this one</button>` : ''}</p>`}
 
     <label class="field"><span class="label">Title</span>
-      <textarea class="input" rows=${autoRows(r.title, 26)} style="font-family:var(--display);font-size:21px;font-weight:600;resize:none;field-sizing:content" value=${r.title} onInput=${(e) => set({ title: e.target.value })} placeholder="Grandma's apple cake" />
+      <textarea class="input" rows=${autoRows(r.title, 26)} style="font-family:var(--display);font-size:21px;font-weight:600;resize:none;field-sizing:content" value=${r.title} onInput=${(e) => set({ title: e.target.value })} placeholder="Grandma's apple cake" data-enter-saves="1" data-autofocus="1" />
     </label>
 
-    <div class="field"><span class="label">Category <small class="kbd-hint">Alt+1…9</small></span>
+    <div class="field"><span class="label">Category <small class="kbd-hint">Alt+1…9 · subcategory Alt+Shift+1…9</small></span>
       <div class="chip-pick" role="radiogroup" aria-label="Category">
         ${s.categories.map((c, i) => html`<button type="button" role="radio" aria-checked=${r.category === c.id} class=${'cpick' + (r.category === c.id ? ' on' : '')} style=${`--c:${c.color}`} onClick=${() => set({ category: c.id, subcategory: null })}>
-          <${Icon} name=${c.icon} size=${16} /> ${c.name}</button>`)}
+          <${Icon} name=${c.icon} size=${16} /> ${c.name}${i < 9 && html`<kbd class="kbd-hint">${i + 1}</kbd>`}</button>`)}
       </div>
       <div class="chip-pick sub" role="radiogroup" aria-label="Subcategory">
-        ${(cat?.subcategories || []).map((x) => html`<button type="button" role="radio" aria-checked=${r.subcategory === x.id} class=${'cpick small' + (r.subcategory === x.id ? ' on' : '')} style=${`--c:${cat.color}`} onClick=${() => set({ subcategory: r.subcategory === x.id ? null : x.id })}>${x.name}</button>`)}
+        ${(cat?.subcategories || []).map((x, i) => html`<button type="button" role="radio" aria-checked=${r.subcategory === x.id} class=${'cpick small' + (r.subcategory === x.id ? ' on' : '')} style=${`--c:${cat.color}`} onClick=${() => set({ subcategory: r.subcategory === x.id ? null : x.id })}>${x.name}${i < 9 && html`<kbd class="kbd-hint">⇧${i + 1}</kbd>`}</button>`)}
         <button type="button" class="cpick small add" onClick=${newSub}><${Icon} name="plus" size=${14} /> New subcategory</button>
       </div>
     </div>
@@ -218,7 +239,7 @@ function Editor({ initial, review }) {
 
     <div class="editor-actions">
       <button class="btn ghost" onClick=${cancel}>Cancel</button>
-      <button class="btn primary" onClick=${save} disabled=${saving}><${Icon} name="check" /> ${queueLeft ? 'Save & next' : 'Save recipe'}</button>
+      <button class="btn primary" onClick=${save} disabled=${saving}><${Icon} name="check" /> ${saveLabel || (queueLeft ? 'Save & next' : 'Save recipe')}<kbd class="kbd-hint">⏎</kbd></button>
     </div>
-  </main>`;
+  </${Root}>`;
 }

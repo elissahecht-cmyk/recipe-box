@@ -68,6 +68,7 @@ export function RecipeView({ id }) {
         <${HeartButton} recipe=${r} size=${26} class="btn ghost" />
       </div>
 
+      <div class="recipe-cols"><section class="col-ing">
       <h2>Ingredients
         ${base ? html`<span class="scaler">
           <button aria-label="Fewer servings" onClick=${() => setFactor((f) => SCALES[Math.max(0, SCALES.indexOf(f) - 1)])}><${Icon} name="minus" size=${18} /></button>
@@ -81,8 +82,10 @@ export function RecipeView({ id }) {
           : html`<li><span class="amt">${prettyAmount(scaleAmount(i.amount, factor))} ${i.unit}</span><span>${i.item}</span></li>`)}
       </ul>
 
+      </section><section class="col-steps">
       <h2>Method</h2>
       <ol class="steps">${(r.steps || []).map((s) => html`<li class=${isStepHeading(s) ? 'head' : ''}>${s}</li>`)}</ol>
+      </section></div>
 
       ${r.notes && html`<h2>Notes</h2><div class="notes">${r.notes}</div>`}
 

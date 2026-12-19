@@ -56,12 +56,32 @@ Tap the big **+** button.
 
 | How | What happens |
 |---|---|
-| **From a website** | Paste a link. The app reads the recipe card that recipe sites build into their pages (schema.org), or falls back to the page's own headings. You get an editable form before anything is saved. |
-| **Snap a photo** | Take a picture of a cookbook page, card or clipping. The app straightens it, evens out the lighting, boosts contrast, then reads the text **on your phone**. You can rotate and crop, and add more pages if a recipe continues on the back. |
+| **From a website** | Paste a link. The app reads the recipe card that recipe sites build into their pages (schema.org), or falls back to the page's own headings. You get an editable form before anything is saved. Choose **Several links** to paste a whole list (see below). |
+| **Snap a photo** | The big **Snap a recipe** button on Home opens the camera in one tap. Line the page up in the frame and shoot. Add more photos if a recipe runs over two pages or onto the back of a card. Then check the crop, let the app read it, fix anything, pick a category and save. The app finds the page, straightens it, evens out the lighting and sharpens it before reading, all **on your phone**. If a photo reads badly, it says so and offers a retake or typing it in with the photo beside you. |
 | **From photos or a PDF** | The same, using pictures from your camera roll or a PDF. A PDF that has real text is read directly, with no scanning needed. Scanned PDFs are read with OCR. For a PDF of many recipes, choose **One recipe per page** and review them one by one. |
 | **Type it in** | A plain form. |
 
 **After a scan** you get the *Sort the text* screen. Each line is already labelled Title, Ingredient, Step, Note or Skip. Tap a label to fix one, edit the text in place, or join a line onto the one above. The **⋯** menu can mark everything from a line down as Steps. Then you check the recipe form, with the original photo pinned at the top for comparison. The photo always stays attached to the recipe: tap **Original** on the recipe to see it full-screen, and pinch to zoom.
+
+### Many links at once
+
+**+ → From a website → Several links.** Paste as many links as you like, one per line or separated by commas or spaces. Choose a category for the whole batch, or let the app guess for each. The links are read one at a time, and a live list shows each one as **Waiting**, **Imported**, **Needs review** or **Failed**:
+
+- **Imported:** a complete recipe was found and saved. Change its category right on the list.
+- **Needs review:** something was found but it's incomplete. Tap **Review** and **Save & next** walks you through each one.
+- **Failed:** nothing could be read. It stays on the list, with the reason, until you fix or remove it. **Fix** lets you paste the page (Recipe Grabber) or the recipe text, try again, or type it in.
+
+The list is kept on your device, so closing the app halfway through loses nothing.
+
+### On a computer: the Add recipes workspace
+
+On a screen at least 1000 px wide, the app gets a sidebar. Click **Add recipes** to open a workspace for entering a lot quickly:
+
+- **Left:** paste links or a recipe's text, or drop photos, PDFs or **a whole folder** anywhere on the page. Each photo becomes a recipe, and so does each PDF page. Use **Join with next** in the queue when two pages are one recipe.
+- **Middle:** the queue, with live status.
+- **Right:** an editable preview of the selected recipe, with its photo beside it.
+
+Keyboard: **Enter** in the title or any one-line box saves and moves to the next recipe. **⌘/Ctrl+Enter** saves from anywhere. **Tab** moves through the fields. **Alt+1…9** picks the category and **Alt+Shift+1…9** the subcategory. **Alt+↑/↓** moves through the queue. Press **?** to see them all. (Alt is ⌥ Option on a Mac.)
 
 ### Websites that block importing (most of them, on iPhone)
 
@@ -72,15 +92,19 @@ Browsers don't let one website's page read another website's page. Most recipe s
 
 ## 5. Everyday use
 
-- **Categories:** start with Soups, Salads, Bean Dishes, Mains, Sides, Breads, Breakfast, Desserts, Drinks, and Sauces & Dressings. Each one has subcategories. Change them in **More → Categories**: add, rename, recolor, re-icon, reorder or delete.
+- **Categories:** start with Soups, Salads, Mains, Sides, Breads, Breakfast, Desserts, Drinks, and Sauces & Dressings. Mains includes **Beans** and **Tofu**. (Bean Dishes used to be its own category. On updating, its recipes moved to Mains › Beans automatically, with their old subcategory kept as a tag.) Change categories in **More → Categories**: add, rename, recolor, re-icon, reorder or delete.
+- **Subcategories:** tap **Edit** next to the chips on any category page to add, rename, reorder or delete them. Deleting one asks where its recipes should go. You can also make a new subcategory while saving a recipe.
 - **Tags** like *vegetarian*, *quick* or *holiday* can go on any recipe. Tap a tag to see everything with it.
 - **Favorites:** tap the heart. Favorites float to the top of every list, get a heart badge, and have their own tab.
+- **Most cooked:** the app counts how often you open each recipe. Opening the same one again within 2 minutes doesn't count twice. The Favorites tab has a separate **Most cooked** list. Tap its heart to make one a favorite, or **×** to take an accidental one off the list.
 - **Search** looks through titles, ingredients and tags.
 - **Cook mode:** tap **Start cooking**. You get big text, the screen stays on, and you can tick off ingredients and steps as you go. The **–/+** next to Ingredients scales the amounts.
 
 ## 6. Printing and PDFs
 
-- **One recipe:** tap the printer icon on a recipe. You get a clean one-page PDF. The text shrinks slightly if needed to fit on one page.
+- **Print one recipe:** tap the printer icon at the top of any recipe, or the **Print** button under it. The iPhone share sheet opens. Choose **Print** to use AirPrint, or **Save to Files**. The page is clean: no buttons or photos, and it shrinks to fit one page if it can. The app makes the PDF in the background as soon as you open a recipe. If it isn't ready yet, you get a **Print or save** button to tap once more.
+- **Print several:** tap **Select**, pick recipes, then tap the printer icon on the selection bar.
+- **PDF options** (in a recipe's ⋯ menu): paper size, photo and file name.
 - **Any mix of recipes:** tap **Select** on any list and tick recipes. Your picks stay ticked while you move between categories and search. Then tap **Cookbook**.
 - **One tap:** go to **More → Make a cookbook** for a category, a subcategory, your favorites or everything.
 - Cookbooks get a cover you title yourself, a table of contents with page numbers, and recipes grouped by category. Optional divider pages start each category.

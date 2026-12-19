@@ -2,7 +2,7 @@ import { html, render, useEffect, useState } from '../vendor/preact-htm.js';
 import { Icon } from './icons.js';
 import { state, setState, init, useStore } from './store.js';
 import { useRoute, go, lastNav, savedScroll, doneRestoring } from './router.js';
-import { Sheet, Dialog, Toast, Spinner } from './ui.js';
+import { Sheet, Dialog, Toast, Spinner, useWide } from './ui.js';
 import { Home, CategoryView, FavoritesView, SearchView } from './views/browse.js';
 import { RecipeView, CookMode, PhotoViewer } from './views/recipe.js';
 import { EditorRoute } from './views/editor.js';
@@ -11,6 +11,8 @@ import { PhotoImport, LineSorter, pickFiles } from './views/importPhoto.js';
 import { CameraView } from './views/camera.js';
 import { QueueView } from './views/importQueue.js';
 import { loadQueue, runQueue } from './lib/queue.js';
+import './lib/readers.js';
+import { Workspace } from './views/workspace.js';
 import { More, CategoriesManager, BackupView, ExportPresets, AboutView, SelectionView } from './views/more.js';
 import { ExportSheet } from './views/exportSheet.js';
 import { PrintButton } from './views/printButton.js';
@@ -36,6 +38,26 @@ function TabBar({ path }) {
       ? html`<button class="tab-add" aria-label="Add a recipe" onClick=${() => setState({ addSheet: { defaults: {} } })}><${Icon} name="plus" size=${28} stroke=${2.4} /></button>`
       : html`<a class=${'tab' + (t.match(path) ? ' on' : '')} href=${'#' + t.path} onClick=${(e) => { e.preventDefault(); if (!t.match(path) || path !== t.path) go(t.path, { replace: path !== '/' && TABS.some((x) => x.path === path) }); else scrollTo({ top: 0, behavior: 'smooth' }); }}>
           <${Icon} name=${t.icon} size=${24} fill=${t.icon === 'heart' && t.match(path) ? 'currentColor' : 'none'} />${t.label}</a>`)}
+  </nav>`;
+}
+
+// On a computer: a sidebar in place of the tab bar.
+function SideNav({ path }) {
+  const s = useStore();
+  const counts = {};
+  s.recipes.forEach((r) => { counts[r.category] = (counts[r.category] || 0) + 1; });
+  const link = (to, icon, label, on) => html`<a class=${'side-link' + (on ? ' on' : '')} href=${'#' + to} onClick=${(e) => { e.preventDefault(); go(to); }}><${Icon} name=${icon} size=${20} fill=${icon === 'heart' && on ? 'currentColor' : 'none'} /><span class="lbl">${label}</span></a>`;
+  return html`<nav class="sidenav" aria-label="Main">
+    <a class="side-brand" href="#/" onClick=${(e) => { e.preventDefault(); go('/'); }}><span class="side-logo"><${Icon} name="book" size=${20} /></span><span class="lbl">Recipe Box</span></a>
+    <button class=${'btn primary block side-add' + (path.startsWith('/desk') ? ' on' : '')} onClick=${() => go('/desk')} title="Add recipes"><${Icon} name="layers" size=${18} /><span class="lbl"> Add recipes</span></button>
+    <button class="btn ghost block side-add2" onClick=${() => setState({ addSheet: { defaults: {} } })} title="Add one recipe"><${Icon} name="plus" size=${18} /><span class="lbl"> Add one</span></button>
+    ${link('/', 'home', 'Home', path === '/')}
+    ${link('/search', 'search', 'Search', path.startsWith('/search'))}
+    ${link('/favorites', 'heart', 'Favorites', path.startsWith('/favorites'))}
+    ${link('/more', 'settings', 'More', path.startsWith('/more'))}
+    <div class="side-label lbl">Categories</div>
+    ${s.categories.map((c) => html`<a class=${'side-cat' + (path.startsWith('/c/' + c.id) ? ' on' : '')} style=${`--c:${c.color}`} href=${'#/c/' + c.id} onClick=${(e) => { e.preventDefault(); go('/c/' + c.id); }}>
+      <span class="dot"><${Icon} name=${c.icon} size=${15} /></span><span class="grow lbl">${c.name}</span><small class="lbl">${counts[c.id] || ''}</small></a>`)}
   </nav>`;
 }
 
@@ -95,6 +117,7 @@ function Screen({ route }) {
     case 'favorites': return html`<${FavoritesView} />`;
     case 'search': return html`<${SearchView} />`;
     case 'selection': return html`<${SelectionView} />`;
+    case 'desk': return html`<${Workspace} />`;
     case 'add': return b === 'url' ? html`<${UrlImport} />` : b === 'sort' ? html`<${LineSorter} />` : b === 'camera' ? html`<${CameraView} />` : b === 'queue' ? html`<${QueueView} />` : html`<${PhotoImport} />`;
     case 'more':
       if (b === 'categories') return html`<${CategoriesManager} />`;
@@ -111,6 +134,8 @@ const NO_TABS = ['edit', 'new', 'review', 'add'];
 function App() {
   const s = useStore();
   const route = useRoute();
+  const wide = useWide();
+  useEffect(() => { document.body.classList.toggle('wide', wide); document.body.classList.toggle('on-desk', route.parts[0] === 'desk'); }, [wide, route.parts[0]]);
   useEffect(() => applyTheme(s.settings.theme), [s.settings.theme]);
   useEffect(() => {
     const mq = matchMedia('(prefers-color-scheme: dark)');
@@ -125,9 +150,10 @@ function App() {
   if (!s.ready) return html`<${Spinner} label="Opening your recipe box…" />`;
   const top = route.parts[0];
   const cook = top === 'r' && route.parts[2] === 'cook';
-  const hideTabs = cook || NO_TABS.includes(top) || s.selecting;
+  const hideTabs = cook || NO_TABS.includes(top) || s.selecting || wide;
   return html`
-    <div key=${route.path} class=${lastNav === 'pop' ? 'nav-pop' : ''}><${Screen} route=${route} /></div>
+    ${wide && !cook && html`<${SideNav} path=${route.path} />`}
+    <div key=${route.path} class=${(lastNav === 'pop' ? 'nav-pop' : '') + (top === 'desk' ? ' desk-wrap' : '')}><${Screen} route=${route} /></div>
     ${!hideTabs && html`<${TabBar} path=${route.path} />`}
     ${s.selecting && !NO_TABS.includes(top) && !cook && html`<${SelectionBar} />`}
     <${AddSheet} />

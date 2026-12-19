@@ -148,8 +148,14 @@ export function goBack(fallback) {
 
 export function Sheet({ open, onClose, title, children, class: cls = '' }) {
   const [closing, setClosing] = useState(false);
-  if (!open) return null;
   const close = () => { setClosing(true); setTimeout(() => { setClosing(false); onClose(); }, 180); };
+  useEffect(() => {
+    if (!open) return;
+    const k = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+    addEventListener('keydown', k);
+    return () => removeEventListener('keydown', k);
+  }, [open]);
+  if (!open) return null;
   return html`<div class=${'sheet-backdrop' + (closing ? ' closing' : '')} onClick=${close}>
     <div class=${'sheet ' + cls} role="dialog" aria-modal="true" aria-label=${title} onClick=${(e) => e.stopPropagation()}>
       <div class="sheet-handle" />
@@ -203,4 +209,17 @@ export function Spinner({ label }) {
 
 export function Progress({ value, label }) {
   return html`<div class="progress"><div class="progress-bar"><i style=${`width:${Math.round((value || 0) * 100)}%`} /></div>${label && html`<span>${label}</span>`}</div>`;
+}
+
+// Wide screens (a computer) get a sidebar and the "Add recipes" workspace.
+const wideMQ = typeof matchMedia === 'function' ? matchMedia('(min-width: 1000px)') : null;
+export function isWide() { return !!wideMQ?.matches; }
+export function useWide() {
+  const [w, setW] = useState(isWide());
+  useEffect(() => {
+    const f = () => setW(isWide());
+    wideMQ?.addEventListener?.('change', f);
+    return () => wideMQ?.removeEventListener?.('change', f);
+  }, []);
+  return w;
 }

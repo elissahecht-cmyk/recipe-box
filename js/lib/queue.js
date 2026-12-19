@@ -7,7 +7,7 @@
 //   imported – a complete recipe was found and saved to your box
 //   review   – something was found but it needs a look before it's saved
 //   failed   – nothing could be read; the item says why and how to fix it
-import { state, setState, rawDB, uid, saveRecipe, getRecipe, toast } from '../store.js';
+import { state, setState, rawDB, uid, saveRecipe, getRecipe, toast, discardImages } from '../store.js';
 import { parseRecipeHtml } from './webrecipe.js';
 import { fetchPage, keepImage, BlockedError } from './fetching.js';
 import { classifyText, linesToRecipe } from './textparse.js';
@@ -111,6 +111,19 @@ const readers = {
   },
 };
 export function registerReader(kind, fn) { readers[kind] = fn; }
+let releaser = null; // readers.js lets go of stored photos/PDFs an item no longer needs
+export function onRelease(fn) { releaser = fn; }
+async function release(item, { draftPhotos = false } = {}) {
+  try {
+    await releaser?.(item);
+    if (draftPhotos && item.draft) await discardImages([item.draft.hero_image, ...(item.draft.original_photos || [])].filter(Boolean));
+  } catch (e) { console.warn(e); }
+}
+
+// Live "what's happening" text for an item; not saved.
+export function setProgress(id, progress) {
+  setState({ importQueue: (state.importQueue || []).map((it) => (it.id === id ? { ...it, progress } : it)) });
+}
 
 export async function fromHtml(item, htmlText, pageUrl) {
   const parsed = parseRecipeHtml(htmlText, pageUrl || item.url);
@@ -152,8 +165,8 @@ export async function runQueue() {
         console.error(e);
         res = { status: 'failed', reason: 'error', note: e.message || String(e) };
       }
-      if (!getItem(item.id)) continue; // removed while it was being read
-      await patchItem(item.id, { ...res, done: Date.now() });
+      if (!getItem(item.id)) { await release(item); if (res.draft) await discardImages(res.draft.original_photos || []); continue; } // removed while it was being read
+      await patchItem(item.id, { ...res, progress: '', done: Date.now() });
     }
   } finally { running = false; }
 }
@@ -166,12 +179,41 @@ export function retryFailed() {
 }
 
 export async function removeItem(id) {
+  const item = getItem(id);
   setState({ importQueue: (state.importQueue || []).filter((it) => it.id !== id) });
   await persist();
+  if (item && item.status !== 'reading') await release(item, { draftPhotos: item.status !== 'imported' });
 }
 export async function clearImported() {
+  const done = (state.importQueue || []).filter((it) => it.status === 'imported');
   setState({ importQueue: (state.importQueue || []).filter((it) => it.status !== 'imported') });
   await persist();
+  for (const it of done) await release(it);
+}
+
+// Two photos (or PDF pages) that are really one recipe: read them together.
+export async function mergeWithNext(id) {
+  const list = state.importQueue || [];
+  const i = list.findIndex((it) => it.id === id);
+  const a = list[i], b = list[i + 1];
+  if (!a || !b || a.kind !== b.kind || !['photo', 'pdf'].includes(a.kind) || [a.status, b.status].includes('reading')) return false;
+  if (a.kind === 'pdf' && a.pdf !== b.pdf) return false;
+  const throwAway = [a, b].flatMap((it) => (it.draft?.original_photos || []));
+  const merged = { ...a, status: 'pending', draft: null, title: '', note: '', progress: '',
+    files: a.kind === 'photo' ? [...a.files, ...b.files] : undefined,
+    pages: a.kind === 'pdf' ? [...a.pages, ...b.pages] : undefined,
+    name: a.kind === 'pdf' ? a.name.replace(/ · page.*$/, '') + ` · pages ${[...a.pages, ...b.pages].join(', ')}` : `${a.name} + ${b.name}` };
+  setState({ importQueue: [...list.slice(0, i), merged, ...list.slice(i + 2)] });
+  await persist();
+  await discardImages(throwAway);
+  runQueue();
+  return true;
+}
+export function canMerge(id) {
+  const list = state.importQueue || [];
+  const i = list.findIndex((it) => it.id === id);
+  const a = list[i], b = list[i + 1];
+  return !!(a && b && a.kind === b.kind && ['photo', 'pdf'].includes(a.kind) && a.status !== 'reading' && b.status !== 'reading' && a.status !== 'imported' && b.status !== 'imported' && (a.kind !== 'pdf' || a.pdf === b.pdf));
 }
 
 // Fix a failed link by pasting the page (Recipe Grabber copy, page HTML or text).
@@ -204,8 +246,13 @@ export async function setItemPlace(id, category, subcategory = null) {
 
 // Called by the editor when a reviewed queue item is saved.
 export async function markSaved(id, recipe) {
-  if (!getItem(id)) return;
+  const item = getItem(id);
+  if (!item) return;
   await patchItem(id, { status: 'imported', recipeId: recipe.id, title: recipe.title, category: recipe.category, subcategory: recipe.subcategory, draft: null, note: 'Checked and saved' });
+  // the recipe keeps its own copies of the photos; the dropped file isn't needed any more
+  await release(item);
+  setState({ importQueue: state.importQueue.map((it) => (it.id === id ? { ...it, files: [], pdf: null } : it)) });
+  await persist();
 }
 
 // Draft for the editor, with the item's category applied.
