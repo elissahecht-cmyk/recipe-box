@@ -1,7 +1,7 @@
 // Recipe Box service worker: makes the app work offline.
 // Only this app's own files are cached. Requests to other sites (a recipe page
 // you asked to import) pass straight through and are never stored.
-const VERSION = 'rb-v5';
+const VERSION = 'rb-v6';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/main.js', 'js/store.js', 'js/router.js', 'js/ui.js', 'js/icons.js', 'js/defaults.js', 'js/actions.js', 'js/drafts.js',
@@ -45,7 +45,8 @@ self.addEventListener('fetch', (e) => {
   const heavy = url.pathname.includes('/vendor/') || url.pathname.includes('/fonts/');
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
-    const key = req.mode === 'navigate' ? 'index.html' : req;
+    // the app's own page (any address ending in / or index.html); other pages, such as trial.html, are themselves
+    const key = req.mode === 'navigate' && /(\/|index\.html)$/.test(url.pathname) ? 'index.html' : req;
     const hit = await cache.match(key, { ignoreSearch: true });
     if (hit && heavy) return hit; // big, versioned files: cache first
     const network = fetch(req).then((res) => {

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+<title>Recipe Box · Claude reading trial</title>
+<style>
+ body{font:16px/1.45 -apple-system,system-ui,sans-serif;margin:0;background:#F6EFE4;color:#2a211b}
+ main{max-width:1100px;margin:auto;padding:18px}
+ h1{font-size:24px;margin:6px 0}.card{background:#fffaf3;border-radius:16px;padding:16px;margin:14px 0;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+ label{display:block;font-weight:600;margin:10px 0 4px} input[type=password],input[type=file]{font-size:16px;width:100%;box-sizing:border-box;padding:10px;border:1px solid #d9cbb8;border-radius:10px;background:#fff}
+ button{font:inherit;font-weight:700;background:#C8553D;color:#fff;border:0;border-radius:12px;padding:12px 18px;margin-top:12px} button:disabled{opacity:.5}
+ button.ghost{background:#ece2d3;color:#2a211b}.hint{color:#7a6c60;font-size:14px}
+ .res{display:grid;grid-template-columns:200px 1fr 1fr;gap:16px;align-items:start}@media(max-width:800px){.res{grid-template-columns:1fr}}
+ .res img{width:100%;border-radius:8px}.col h3{margin:0 0 6px;font-size:16px}.col.claude h3{color:#a8432f}
+ ul,ol{padding-left:20px;margin:4px 0}li{margin:2px 0}.unclear{background:#ffe3a3}.flag{background:#ffe3a3;border-radius:6px;padding:6px 8px;margin:6px 0;font-size:14px}
+ .bad{background:#f9d6cf}.meta{font-size:13px;color:#7a6c60}.status{font-weight:700}b.bold{color:#6d2c1f}
+</style></head>
+<body><main>
+<h1>Claude reading trial</h1>
+<p class="hint">Reads recipe photos with Claude (Opus 5.5) and, next to it, with the app's current free on-device reader, so you can compare. Nothing is saved to your recipes.</p>
+<div class="card">
+ <label for="key">Your Claude API key</label>
+ <input id="key" type="password" autocomplete="off" placeholder="sk-ant-…">
+ <p class="hint">Used only while this page is open, sent only to Anthropic, and never saved. Close the tab and it's gone.</p>
+ <label for="files">Recipe photos</label>
+ <input id="files" type="file" accept="image/*" multiple>
+ <label style="font-weight:400"><input type="checkbox" id="together"> These photos are pages of one recipe (e.g. page 1 and page 2)</label>
+ <button id="go" disabled>Read with Claude</button>
+ <p class="hint" id="estimate"></p>
+</div>
+<div id="out"></div>
+<div class="card" id="totals" hidden></div>
+<button class="ghost" id="copy" hidden>Copy results to send to Claude Code</button>
+</main>
+<script type="module" src="js/trial.js"></script>
+</body></html>
