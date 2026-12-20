@@ -12,7 +12,7 @@
  .res{display:grid;grid-template-columns:200px 1fr 1fr;gap:16px;align-items:start}@media(max-width:800px){.res{grid-template-columns:1fr}}
  .res img{width:100%;border-radius:8px}.col h3{margin:0 0 6px;font-size:16px}.col.claude h3{color:#a8432f}
  ul,ol{padding-left:20px;margin:4px 0}li{margin:2px 0}.unclear{background:#ffe3a3}.flag{background:#ffe3a3;border-radius:6px;padding:6px 8px;margin:6px 0;font-size:14px}
- .bad{background:#f9d6cf}.meta{font-size:13px;color:#7a6c60}.status{font-weight:700}b.bold{color:#6d2c1f}
+ .bad{background:#f9d6cf}.step{font-size:14px;margin:3px 0}.step.done::before{content:'✓ ';color:#3a7d44}.step.now::before{content:'… ';}.step.fail::before{content:'✗ ';color:#b4402a}.meta{font-size:13px;color:#7a6c60}.status{font-weight:700}b.bold{color:#6d2c1f}
 </style></head>
 <body><main>
 <h1>Claude reading trial</h1>
@@ -24,6 +24,7 @@
  <label for="files">Recipe photos</label>
  <input id="files" type="file" accept="image/*" multiple>
  <label style="font-weight:400"><input type="checkbox" id="together"> These photos are pages of one recipe (e.g. page 1 and page 2)</label>
+ <label style="font-weight:400"><input type="checkbox" id="compare"> Also run the current free reader for comparison (slow on a phone)</label>
  <button id="go" disabled>Read with Claude</button>
  <p class="hint" id="estimate"></p>
 </div>

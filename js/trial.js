@@ -35,30 +35,67 @@ function freeHtml(p, ms) {
    <ol>${p.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>${p.notes ? `<b>Notes</b><p>${esc(p.notes).replace(/\n/g, '<br>')}</p>` : ''}</div>`;
 }
 
+// Plain words for what went wrong, plus the exact message from Anthropic so nothing is hidden.
+function explain(e) {
+  const m = e?.error?.error?.message || e?.message || String(e);
+  const st = e?.status;
+  let why = '';
+  if (st === 401) why = 'The API key was not accepted. Check it was copied completely (it starts with sk-ant-).';
+  else if (st === 403) why = 'This key is not allowed to use this model.';
+  else if (/credit|balance|billing/i.test(m)) why = 'Your Claude account has no credit. Add some under Billing at platform.claude.com.';
+  else if (st === 429) why = 'Too many requests at once. Wait a minute and try again.';
+  else if (st === 529 || st === 503) why = 'Claude is busy right now. Try again in a minute.';
+  else if (!st) why = 'The request did not reach Anthropic (no internet, or something blocked it).';
+  return `${why}<br><span class="meta">Details from Anthropic${st ? ` (error ${st})` : ''}: ${esc(m)}</span>`;
+}
+
 $('#go').addEventListener('click', async () => {
   const key = $('#key').value.trim(); const files = [...$('#files').files];
   $('#go').disabled = true;
   const groups = $('#together').checked ? [files] : files.map((f) => [f]);
   for (const group of groups) {
     const box = document.createElement('div'); box.className = 'card'; $('#out').appendChild(box);
-    box.innerHTML = `<p>Reading ${esc(group.map((f) => f.name).join(' + '))}…</p>`;
+    const name = group.map((f) => f.name).join(' + ');
+    box.innerHTML = `<p><b>${esc(name)}</b></p><div class="steps"></div><div class="res" hidden></div>`;
+    const steps = box.querySelector('.steps');
+    const step = (text) => { steps.querySelectorAll('.now').forEach((x) => x.className = 'step done'); const d = document.createElement('div'); d.className = 'step now'; d.textContent = text; steps.appendChild(d); return d; };
+    const fail = (d, html) => { d.className = 'step fail'; d.innerHTML = html; };
+    const result = { files: group.map((f) => f.name) };
+    results.push(result);
+    let photos, sent;
+    let s = step('Opening the photo…');
     try {
-      const photos = []; for (const f of group) photos.push(await loadPhoto(f));
-      const thumb = drawScaled(photos[0], 400).toDataURL('image/jpeg', 0.7);
-      const claudeP = transcribe(key, photos.map(fitForModel));
-      // the free reader, one page at a time, for comparison
-      const t0 = performance.now(); const lines = [];
-      for (const [i, ph] of photos.entries()) { const r = await readPrepared(ph, { quad: findPage(ph) }); r.lines.forEach((l) => lines.push({ ...l, page: i })); }
-      const free = parseRecipePage(lines); const freeMs = performance.now() - t0;
-      let c, cErr = '';
-      try { c = await claudeP; } catch (e) { cErr = e.status === 401 ? 'That API key was not accepted.' : e.status === 400 && /credit/i.test(e.message) ? 'Your Claude account has no credit left.' : (e.message || String(e)); }
-      box.innerHTML = `<div class="res"><div><img src="${thumb}"><p class="meta">${esc(group.map((f) => f.name).join(' + '))}</p></div>
-        ${c ? claudeHtml(c) : `<div class="col claude"><h3>Claude</h3><p class="flag bad">${esc(cErr)}</p></div>`}${freeHtml(free, freeMs)}</div>`;
-      results.push({ files: group.map((f) => f.name), claude: c ? { data: c.data, usage: c.usage, cost: c.cost, ms: Math.round(c.ms), model: c.model } : { error: cErr }, free: { title: free.title, author: free.author, servings: free.servings, ingredients: free.ingredients.map((i) => [i.amount, i.unit, i.item].filter(Boolean).join(' ')), steps: free.steps, notes: free.notes, ms: Math.round(freeMs) } });
-    } catch (e) { box.innerHTML = `<p class="flag bad">${esc(e.message || e)}</p>`; }
+      photos = []; for (const f of group) photos.push(await loadPhoto(f));
+      sent = photos.map(fitForModel);
+      s.textContent = `Opened: ${photos.map((p) => `${p.width}×${p.height}`).join(', ')} px. Sending ${sent.map((c) => `${c.width}×${c.height}`).join(', ')} px to Claude.`;
+    } catch (e) { fail(s, 'Could not open the photo: ' + esc(e.message || e)); result.error = 'open: ' + (e.message || e); continue; }
+    const res = box.querySelector('.res'); res.hidden = false;
+    res.innerHTML = `<div><img src="${sent[0].toDataURL('image/jpeg', 0.6)}"><p class="meta">What Claude is sent${sent.length > 1 ? ` (page 1 of ${sent.length})` : ''}</p></div><div class="col claude"></div><div class="col free"></div>`;
+    s = step('Claude is reading it… (usually 20–90 seconds)');
+    const t0 = Date.now(); const tick = setInterval(() => { s.textContent = `Claude is reading it… ${Math.round((Date.now() - t0) / 1000)} s (usually 20–90 seconds)`; }, 1000);
+    try {
+      const c = await transcribe(key, sent);
+      clearInterval(tick); s.textContent = `Claude finished in ${(c.ms / 1000).toFixed(0)} s.`;
+      res.querySelector('.claude').outerHTML = claudeHtml(c);
+      result.claude = { data: c.data, usage: c.usage, cost: c.cost, ms: Math.round(c.ms), model: c.model };
+    } catch (e) {
+      clearInterval(tick); console.error(e); fail(s, 'Claude could not read it. ' + explain(e));
+      result.claude = { error: `${e?.status || ''} ${e?.error?.error?.message || e?.message || e}` };
+    }
+    if ($('#compare').checked) {
+      s = step('Current free reader is reading it…');
+      try {
+        const t1 = performance.now(); const lines = [];
+        for (const [i, ph] of photos.entries()) { const r = await readPrepared(ph, { quad: findPage(ph) }); r.lines.forEach((l) => lines.push({ ...l, page: i })); }
+        const free = parseRecipePage(lines); const freeMs = performance.now() - t1;
+        res.querySelector('.free').outerHTML = freeHtml(free, freeMs); s.textContent = `Current free reader finished in ${(freeMs / 1000).toFixed(0)} s.`;
+        result.free = { title: free.title, author: free.author, servings: free.servings, ingredients: free.ingredients.map((i) => [i.amount, i.unit, i.item].filter(Boolean).join(' ')), steps: free.steps, notes: free.notes, ms: Math.round(freeMs) };
+      } catch (e) { fail(s, 'The free reader failed: ' + esc(e.message || e)); }
+    }
+    steps.querySelectorAll('.now').forEach((x) => x.className = 'step done');
   }
-  const spent = results.reduce((s, r) => s + (r.claude.cost || 0), 0);
-  $('#totals').hidden = false; $('#totals').innerHTML = `<b>Total Claude usage: US$ ${spent.toFixed(3)}</b> for ${results.length} recipe${results.length > 1 ? 's' : ''} (${MODEL}).`;
+  const spent = results.reduce((t, r) => t + (r.claude?.cost || 0), 0);
+  $('#totals').hidden = false; $('#totals').innerHTML = `<b>Total Claude usage: US$ ${spent.toFixed(3)}</b> for ${results.length} photo set${results.length > 1 ? 's' : ''} (${MODEL}).`;
   $('#copy').hidden = false; $('#go').disabled = false;
 });
 $('#copy').addEventListener('click', async () => {
