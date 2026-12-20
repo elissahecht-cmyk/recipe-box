@@ -92,6 +92,8 @@ export function RecipeView({ id }) {
 
       ${r.notes && html`<h2>Notes</h2><div class="notes">${r.notes}</div>`}
 
+      ${r.printed && html`<${AsPrinted} p=${r.printed} />`}
+
       ${photos.length > 0 && html`<h2>Original</h2>
         <div class="originals">${photos.map((p, i) => html`<button onClick=${() => openViewer(photos, i)} aria-label=${'View original photo ' + (i + 1)}><${Img} src=${p} /><span class="zoom"><${Icon} name="expand" size=${15} /></span></button>`)}</div>`}
 
@@ -291,4 +293,19 @@ export function PhotoViewer() {
     ${url && html`<img ref=${imgRef} src=${url} alt="Original recipe photo" onLoad=${fit} draggable="false" />`}
     <div class="vhint">Pinch or double-tap to zoom${v.images.length > 1 ? ' · swipe for next' : ''}</div>
   </div>`;
+}
+
+// The recipe word for word as it was read from the page, before anything was split or tidied.
+function AsPrinted({ p }) {
+  return html`<details class="as-printed">
+    <summary><${Icon} name="file" size=${16} /> As printed</summary>
+    ${p.title && html`<h3>${p.title}</h3>`}
+    ${[p.author, p.yield, ...(p.times || [])].filter(Boolean).length > 0 && html`<p class="ap-meta">${[p.author, p.yield, ...(p.times || [])].filter(Boolean).join(' · ')}</p>`}
+    ${(p.ingredient_groups || []).map((g) => html`${g.heading && html`<h4>${g.heading}</h4>`}<ul>${g.lines.map((l) => html`<li>${l}</li>`)}</ul>`)}
+    ${(p.steps || []).map((t) => html`<p>${t}</p>`)}
+    ${(p.notes || []).map((t) => html`<p class="ap-side">${t}</p>`)}
+    ${(p.tips || []).map((t) => html`<p class="ap-side">${t}</p>`)}
+    ${(p.variations || []).map((t) => html`<p class="ap-side">${t}</p>`)}
+    ${p.footer_url && html`<p class="ap-meta">${p.footer_url}</p>`}
+  </details>`;
 }

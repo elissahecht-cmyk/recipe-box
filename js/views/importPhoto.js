@@ -11,6 +11,9 @@ import { openPdf, pageText, renderPage } from '../lib/pdfimport.js';
 import { classifyText, linesToRecipe } from '../lib/textparse.js';
 import { draftFromPage, joinPages, parseRecipePage } from '../lib/recipeparse.js';
 import { openViewer } from '../actions.js';
+import { readerLabel, readWithClaude, claudeDraft, checkSummary, explainError, markClaudeDown, readByLabel } from '../lib/claude.js';
+import { queueFiles } from '../lib/readers.js';
+import { addItems } from '../lib/queue.js';
 
 // ---------- choosing files ----------
 export function pickFiles(camera) {
@@ -21,7 +24,7 @@ export function pickFiles(camera) {
     if (camera) input.capture = 'environment';
     else input.multiple = true;
     input.style.display = 'none';
-    input.onchange = () => { clearQueue(); drafts.pdf = null; drafts.scan = null; drafts.pendingGroup = null; drafts.files = [...input.files]; resolve(drafts.files); input.remove(); };
+    input.onchange = () => { clearQueue(); drafts.pdf = null; drafts.scan = null; drafts.pendingGroup = null; drafts.asPages = false; drafts.pdfFree = false; drafts.files = [...input.files]; resolve(drafts.files); input.remove(); };
     input.addEventListener('cancel', () => { resolve([]); input.remove(); });
     document.body.appendChild(input);
     input.click();
@@ -31,12 +34,43 @@ export function pickFiles(camera) {
 const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
 
 export function PhotoImport() {
+  const [, force] = useState(0);
   const files = drafts.files || [];
   if (!files.length && drafts.scan?.pages) return html`<${ScanFlow} files=${[]} />`;
   if (!files.length) return html`<main class="view no-tabs"><${TopBar} title="Scan a recipe" /><${Empty} icon="camera" title="No photo chosen">Go back and tap + to take or pick a photo.</${Empty}></main>`;
   const pdf = files.find(isPdf);
-  if (pdf) return html`<${PdfImport} file=${pdf} key=${pdf.name + pdf.size} />`;
+  // several photos (or PDFs) at once, not pages being added to a scan: separate recipes, or one?
+  if (files.length > 1 && !drafts.scan?.pages && !drafts.asPages) return html`<${ManyFiles} files=${files} onPages=${() => { drafts.asPages = true; drafts.files = files.filter((f) => !isPdf(f)); force((n) => n + 1); }} />`;
+  if (pdf && files.length === 1) return html`<${PdfImport} file=${pdf} key=${pdf.name + pdf.size} />`;
   return html`<${ScanFlow} files=${files.filter((f) => !isPdf(f))} />`;
+}
+
+// ---------- several photos at once ----------
+function ManyFiles({ files, onPages }) {
+  const [busy, setBusy] = useState(false);
+  const photos = files.filter((f) => !isPdf(f)).length;
+  const pdfs = files.length - photos;
+  const reader = readerLabel();
+  const separate = async () => {
+    setBusy(true);
+    const n = await queueFiles(files, { category: '', subcategory: null });
+    const rep = queueFiles.repeats || 0;
+    drafts.files = [];
+    if (rep) toast(`${rep} ${rep === 1 ? 'was' : 'were'} already added before, so ${rep === 1 ? 'it was' : 'they were'} skipped`);
+    if (!n && !rep) toast('None of those could be opened');
+    go('/add/queue', { replace: true });
+  };
+  return html`<main class="view no-tabs">
+    <${TopBar} title=${`${files.length} ${pdfs ? 'files' : 'photos'}`} />
+    <div class="menu-label">What are they?</div>
+    <div class="add-options">
+      <button class="add-opt" style="--c:#4A88C4" disabled=${busy} onClick=${separate}><span class="ic"><${Icon} name="layers" size=${24} /></span><span><b>Separate recipes</b>
+        <small>Each ${pdfs ? 'photo or PDF page' : 'photo'} is its own recipe. ${reader.claude ? 'Several are read at once; recipes that read cleanly are saved straight to your box, the rest wait for you to check.' : 'They’re read one after another on this device, then you check each one.'}</small></span></button>
+      ${photos > 1 && !pdfs && html`<button class="add-opt" style="--c:#5FA05C" disabled=${busy} onClick=${onPages}><span class="ic"><${Icon} name="file" size=${24} /></span><span><b>Pages of one recipe</b><small>Read together, in order, as one recipe</small></span></button>`}
+    </div>
+    <p class="hint reader-line"><${Icon} name=${reader.claude ? 'sparkle' : 'lock'} size=${13} /> ${reader.text}${reader.claude ? ' per recipe' : ''}</p>
+    ${busy && html`<${Spinner} label="Adding them to the list…" />`}
+  </main>`;
 }
 
 // ---------- photos: crop → read → check → editor ----------
@@ -86,7 +120,9 @@ function ScanFlow({ files }) {
     if (await confirmDialog({ title: 'Stop scanning?', message: 'These photos won’t be saved.', confirm: 'Stop', danger: true })) { drafts.scan = null; goBack('/'); }
   };
 
+  const reader = readerLabel();
   const read = async () => {
+    if (reader.claude && !st.free) return readClaude();
     setStage('reading');
     const photos = []; const reads = []; let worst = null;
     try {
@@ -136,6 +172,63 @@ function ScanFlow({ files }) {
     if (worst.level === 'poor') setStage('poor'); else finish(res);
   };
 
+  // Claude reads the cropped pages; the code checks what it read.
+  const readClaude = async () => {
+    setStage('reading');
+    const photos = []; const canvases = [];
+    const t0 = Date.now();
+    const tick = setInterval(() => setProg((p) => p && { ...p, secs: Math.round((Date.now() - t0) / 1000) }), 1000);
+    try {
+      for (let i = 0; i < pages.length; i++) {
+        const p = pages[i];
+        setProg({ label: `Preparing ${pages.length > 1 ? `page ${i + 1}` : 'the photo'}…`, secs: 0, claude: true });
+        let full = await loadPhoto(p.file, 3000);
+        for (let t = 0; t < p.turn; t += 90) { const r = rotate90(full, 1); full.width = 0; full = r; }
+        let quad = (p.quad || WHOLE).map((c) => ({ x: c.x * full.width, y: c.y * full.height }));
+        if (p.auto && p.quad) { const fine = findPage(full); if (fine) quad = fine; }
+        const flat = p.quad ? warpColor(full, quad, 2576) : drawScaled(full, 2576);
+        const keep = drawScaled(flat, 2000);
+        photos.push(await saveImage(await canvasToBlob(keep, 'image/jpeg', 0.85))); keep.width = 0;
+        if (p.quad) { const o = drawScaled(full, 2000); photos.push(await saveImage(await canvasToBlob(o, 'image/jpeg', 0.82))); o.width = 0; }
+        full.width = 0;
+        canvases.push(flat);
+      }
+      const res = await readWithClaude(canvases, { onStatus: (label) => setProg((p) => ({ ...p, label })) });
+      const draft = claudeDraft(res, { photos });
+      const check = checkSummary(res);
+      setResult({ claude: true, draft, check, photos });
+      if (check.status === 'incomplete' && !st.skipMore) { setStage('missing'); return; }
+      finishClaude(draft);
+    } catch (e) {
+      console.error(e);
+      await discardImages(photos);
+      const why = explainError(e);
+      if (why.kind === 'abort') { setStage('crop'); return; }
+      if (why.fallback) {
+        if (['key', 'credit'].includes(why.kind)) markClaudeDown(why.text);
+        toast(`${why.text} Reading it on this device instead.`, { duration: 6000 });
+        st.free = true; clearInterval(tick); return read();
+      }
+      setStage('crop'); toast(why.text);
+    } finally { clearInterval(tick); canvases.forEach((c) => { c.width = 0; }); }
+  };
+  const finishClaude = (draft) => {
+    drafts.sort = null;
+    setDraft({ ...draft, _key: Math.random() });
+    drafts.scan = null; drafts.asPages = false;
+    go('/review', { replace: true });
+  };
+  // keep an incomplete recipe as a draft on the import list, with its photos, to finish later
+  const keepDraft = async () => {
+    const files = [];
+    for (const p of pages) files.push(await saveImage(p.file));
+    await addItems([{ kind: 'photo', files, name: result.draft.title || 'Scanned recipe', status: 'incomplete', title: result.draft.title, draft: result.draft, check: result.check,
+      note: result.check.missing?.length ? `Page ${result.check.missing[0]} of ${result.check.of} is missing — add it` : 'Part of the recipe is missing' }]);
+    drafts.scan = null; drafts.asPages = false;
+    toast('Kept on the Importing list as a draft');
+    go('/add/queue', { replace: true });
+  };
+
   const finish = (res, { blank = false } = {}) => {
     const { draft, sort } = draftFromPage(blank ? '' : joinPages(res.reads), { title: res.title, photos: res.photos, quality: blank ? null : res.quality });
     drafts.sort = sort;
@@ -144,10 +237,40 @@ function ScanFlow({ files }) {
     drafts.scan = null;
     go('/review', { replace: true });
   };
-  const morePage = async () => { await discardImages(result.photos); setResult(null); addPage(); };
+  const morePage = async () => { await discardImages(result.photos); setResult(null); setStage('crop'); addPage(); };
   const retry = async () => { await discardImages(result.photos); setResult(null); setStage('crop'); };
 
   if (stage === 'load') return html`<main class="view no-tabs"><${TopBar} title="Scan a recipe" /><${Spinner} label="Finding the page…" /></main>`;
+
+  if (stage === 'reading' && prog?.claude) {
+    const secs = prog.secs || 0;
+    return html`<main class="view no-tabs"><${TopBar} title="Reading your recipe" back=${false} />
+      <div style="padding:30px 10px;text-align:center">
+        <div class="empty-icon" style="animation:spin 3s linear infinite"><${Icon} name="sparkle" size=${40} stroke=${1.4} /></div>
+        <${Progress} value=${Math.min(0.92, secs / 60)} label=${`${prog.label}${secs > 2 ? ` ${secs} s` : ''}`} />
+        <p class="hint" style="margin-top:20px">Usually 20–60 seconds. ${pages.length > 1 ? 'The pages are' : 'The photo is'} sent to Anthropic’s Claude to be read, and the app checks the result.</p>
+      </div></main>`;
+  }
+
+  if (stage === 'missing') {
+    const c = result.check;
+    const next = c.missing?.[0];
+    return html`<main class="view no-tabs">
+      <${TopBar} title="Part of the recipe is missing" back=${false} />
+      <div class="card poor-read">
+        <div class="pr-icon"><${Icon} name="layers" size=${28} /></div>
+        <h3>${next ? `This says “Page ${c.of - c.missing.length} of ${c.of}”` : 'The recipe continues on another page'}</h3>
+        <p>${c.flags.filter((f) => f.level === 'incomplete').map((f) => f.message).join('. ')}. Nothing was made up to fill the gap.</p>
+        <p>${next ? `Photograph page ${next} and it'll be read together with this one.` : 'Photograph the next page and it’ll be read together with this one.'}</p>
+      </div>
+      <div class="pr-actions">
+        <button class="btn primary block" onClick=${morePage}><${Icon} name="camera" /> Photograph ${next ? `page ${next}` : 'the next page'}</button>
+        <button class="btn ghost block" onClick=${keepDraft}><${Icon} name="clock" /> Keep it as a draft for later</button>
+        <button class="text-btn" style="margin:6px auto;display:block" onClick=${() => { st.skipMore = true; finishClaude(result.draft); }}>Nothing’s missing — check it now</button>
+      </div>
+      <p class="hint" style="text-align:center">${readByLabel(c)}</p>
+    </main>`;
+  }
 
   if (stage === 'reading') {
     return html`<main class="view no-tabs"><${TopBar} title="Reading your recipe" back=${false} />
@@ -214,6 +337,7 @@ function ScanFlow({ files }) {
       ${pages.map((p, i) => html`<button class=${i === st.cur ? 'on' : ''} onClick=${() => { st.cur = i; rerender(); }} aria-label=${'Page ' + (i + 1)}><${CanvasView} canvas=${p.preview} thumb /></button>`)}
       <button class="add-page" onClick=${addPage} aria-label="Add another page"><${Icon} name="plus" /><small>Page</small></button>
     </div>
+    <p class="hint reader-line"><${Icon} name=${reader.claude && !st.free ? 'sparkle' : 'lock'} size=${13} /> ${st.free ? 'Read on this device (free)' : reader.text}</p>
     <div class="editor-actions">
       <button class="btn primary" onClick=${read}><${Icon} name="sparkle" /> ${pages.length > 1 ? `Read all ${pages.length} pages` : 'Read the recipe'}</button>
     </div>
@@ -269,6 +393,7 @@ function PdfImport({ file }) {
   const [work, setWork] = useState(null);
 
   const runGroup = async (d, pagesNums) => {
+    if (readerLabel().claude && !drafts.pdfFree) return runGroupClaude(d, pagesNums);
     try {
       const photos = [];
       let text = '';
@@ -291,6 +416,44 @@ function PdfImport({ file }) {
       setDraft({ ...draft, _key: Math.random() });
       go('/review', { replace: true });
     } catch (e) { setWork(null); setErr(e.message || String(e)); }
+  };
+
+  // Claude reads the page images, with the PDF's own text (if it has any) so numbers come out exact.
+  const runGroupClaude = async (d, pagesNums) => {
+    const photos = []; const canvases = []; let text = '';
+    try {
+      for (let k = 0; k < pagesNums.length; k++) {
+        const n = pagesNums[k];
+        setWork({ label: `Preparing page ${n}…`, p: 0.05 });
+        const c = await renderPage(d, n, 2576);
+        const small = drawScaled(c, 1800);
+        photos.push(await saveImage(await canvasToBlob(small, 'image/jpeg', 0.82)));
+        small.width = 0;
+        canvases.push(c);
+        const t = await pageText(d, n);
+        if (t) text += (text ? '\n\n' : '') + `[page ${n}]\n` + t;
+      }
+      const t0 = Date.now();
+      let label = 'Claude is reading it…';
+      const tick = setInterval(() => { const secs = Math.round((Date.now() - t0) / 1000); setWork({ label: `${label} ${secs} s`, p: Math.min(0.92, secs / 60) }); }, 1000);
+      let res;
+      try { res = await readWithClaude(canvases, { extra: text, onStatus: (l) => { label = l; } }); } finally { clearInterval(tick); }
+      const draft = claudeDraft(res, { photos, source: 'photo' });
+      drafts.sort = null;
+      setDraft({ ...draft, _key: Math.random() });
+      go('/review', { replace: true });
+    } catch (e) {
+      console.error(e);
+      await discardImages(photos);
+      const why = explainError(e);
+      if (why.fallback) {
+        if (['key', 'credit'].includes(why.kind)) markClaudeDown(why.text);
+        toast(`${why.text} Reading it on this device instead.`, { duration: 6000 });
+        drafts.pdfFree = true;
+        return runGroup(d, pagesNums);
+      }
+      setWork(null); setErr(why.text);
+    } finally { canvases.forEach((c) => { c.width = 0; }); }
   };
 
   useEffect(() => {
@@ -326,7 +489,8 @@ function PdfImport({ file }) {
     <div class="card" style="text-align:center;padding:24px 16px">
       <div class="empty-icon" style="margin-bottom:10px"><${Icon} name="file" size=${38} stroke=${1.4} /></div>
       <h3>${file.name}</h3>
-      <p>${info.pages} page${info.pages === 1 ? '' : 's'} · ${info.hasText ? 'has real text — no scanning needed' : 'scanned pages — will be read with on-device OCR'}</p>
+      <p>${info.pages} page${info.pages === 1 ? '' : 's'} · ${readerLabel().claude ? (info.hasText ? 'has real text, sent along with the pages' : 'scanned pages') : info.hasText ? 'has real text — no scanning needed' : 'scanned pages — will be read with on-device OCR'}</p>
+      <p class="hint reader-line"><${Icon} name=${readerLabel().claude ? 'sparkle' : 'lock'} size=${13} /> ${readerLabel().text}${readerLabel().claude && info.pages > 1 ? ' per recipe' : ''}</p>
     </div>
     ${info.pages > 1 ? html`
       <div class="menu-label">How is it laid out?</div>

@@ -10,6 +10,7 @@ import { go, useRoute } from '../router.js';
 import { openExport, startSelecting, stopSelecting } from '../actions.js';
 import { sortRecipes } from '../lib/format.js';
 import { SubcategoryManager } from './subcats.js';
+import { claudeSummary } from './claudeSettings.js';
 
 function Item({ icon, c, title, sub, onClick, href, danger, right }) {
   const inner = html`<span class="ic" style=${c ? `--c:${c}` : ''}><${Icon} name=${icon} size=${18} /></span><span class="grow">${title}${sub && html`<small>${sub}</small>`}</span>${right ?? html`<${Icon} name="chevron" size=${18} class="chev" />`}`;
@@ -25,6 +26,12 @@ export function More() {
   return html`<main class="view">
     <${TopBar} back=${false} />
     <div class="hello" style="padding-top:4px"><div><h1>More</h1><p><span class="count">${s.recipes.length}</span> recipes in your box</p></div></div>
+
+    <div class="menu-label">Importing</div>
+    <ul class="menu">
+      <${Item} icon="sparkle" c="#8A5CC4" title="Reading photos & PDFs" sub=${claudeSummary()} href="#/more/claude" />
+      ${(s.importQueue || []).length > 0 && html`<${Item} icon="layers" c="#4A88C4" title="Importing list" sub=${`${s.importQueue.length} item${s.importQueue.length === 1 ? '' : 's'}`} href="#/add/queue" />`}
+    </ul>
 
     <div class="menu-label">Print & share</div>
     <ul class="menu">

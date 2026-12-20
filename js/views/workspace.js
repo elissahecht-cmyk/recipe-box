@@ -17,7 +17,7 @@ import {
 import { queueFiles, queueText, filesFromDrop, acceptsFile } from '../lib/readers.js';
 import { hasLocalProxy } from '../lib/fetching.js';
 
-const STATUS = { pending: 'Waiting', reading: 'Reading…', imported: 'Imported', review: 'Needs review', failed: 'Failed' };
+const STATUS = { pending: 'Waiting', reading: 'Reading…', imported: 'Imported', review: 'Needs review', incomplete: 'Page missing', failed: 'Failed' };
 const ICON = { pending: 'clock', reading: 'clock', imported: 'check', review: 'eye', failed: 'x' };
 const KIND = { url: 'link', photo: 'image', pdf: 'file', text: 'pencil' };
 
@@ -199,7 +199,7 @@ function Shortcuts() {
 
 function Preview({ item, onNext }) {
   const [draft, setDraftState] = useState(null);
-  useEffect(() => { if (item.status === 'review') draftFor(item.id).then(setDraftState); }, []);
+  useEffect(() => { if (item.status === 'review' || item.status === 'incomplete') draftFor(item.id).then(setDraftState); }, []);
 
   const remove = async () => {
     if (item.status !== 'imported' && !(await confirmDialog({ title: 'Take this off the list?', message: 'It hasn’t been saved to your box.', confirm: 'Remove', danger: true }))) return;

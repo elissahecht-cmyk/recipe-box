@@ -7,8 +7,10 @@ import { setDraft, setQueue, drafts } from '../drafts.js';
 import { hasLocalProxy } from '../lib/fetching.js';
 import {
   loadQueue, findUrls, addUrls, retryItem, retryFailed, removeItem, clearImported,
-  fixWithPaste, setItemPlace, draftFor, queueCounts, getItem,
+  fixWithPaste, setItemPlace, draftFor, queueCounts, getItem, addPageToItem, mergeWithNext, canMerge,
 } from '../lib/queue.js';
+import { saveImage } from '../store.js';
+import { readByLabel } from '../lib/claude.js';
 
 // ---------- choosing a category ----------
 // Chips for the whole batch. value = {category, subcategory}; '' category = let the app guess.
@@ -81,6 +83,7 @@ const STATUS = {
   reading: { label: 'Reading…', icon: 'clock' },
   imported: { label: 'Imported', icon: 'check' },
   review: { label: 'Needs review', icon: 'eye' },
+  incomplete: { label: 'Page missing', icon: 'layers' },
   failed: { label: 'Failed', icon: 'x' },
 };
 
@@ -127,10 +130,30 @@ function FixPanel({ item }) {
   </div>`;
 }
 
+// Pick (or take) the missing page for an incomplete item.
+function pickPage(camera) {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file'; input.accept = 'image/*'; input.multiple = !camera; if (camera) input.capture = 'environment';
+    input.style.display = 'none';
+    input.onchange = () => { resolve([...input.files]); input.remove(); };
+    input.addEventListener('cancel', () => { resolve([]); input.remove(); });
+    document.body.appendChild(input); input.click();
+  });
+}
+async function addPage(item, camera) {
+  const files = await pickPage(camera);
+  if (!files.length) return;
+  const ids = [];
+  for (const f of files) ids.push(await saveImage(f));
+  await addPageToItem(item.id, ids);
+  toast('Reading it again with the new page…');
+}
+
 function QueueRow({ item, open, onToggle }) {
   const st = STATUS[item.status] || STATUS.pending;
   const remove = async () => {
-    if (item.status === 'failed' || item.status === 'review') {
+    if (['failed', 'review', 'incomplete'].includes(item.status)) {
       const ok = await confirmDialog({ title: 'Take this off the list?', message: item.status === 'failed' ? 'It hasn’t been imported. The link will be forgotten.' : 'It hasn’t been saved to your box yet.', confirm: 'Remove', danger: true });
       if (!ok) return;
     }
@@ -149,6 +172,7 @@ function QueueRow({ item, open, onToggle }) {
         ${item.status === 'imported' && item.recipeId && html`<button class="btn ghost small" onClick=${() => go('/r/' + item.recipeId)}>Open</button>`}
         ${item.status === 'review' && html`<button class="btn primary small" onClick=${() => openReview(item.id)}>Review</button>`}
         ${item.status === 'failed' && html`<button class="btn primary small" onClick=${onToggle} aria-expanded=${open}>Fix</button>`}
+        ${item.status === 'incomplete' && html`<button class="btn primary small" onClick=${onToggle} aria-expanded=${open}>Finish</button>`}
         ${item.status !== 'reading' && html`<button class="icon-btn small" aria-label="Remove from list" onClick=${remove}><${Icon} name="x" size=${16} /></button>`}
       </div>
     </div>
@@ -158,6 +182,16 @@ function QueueRow({ item, open, onToggle }) {
         onChange=${(c, sub) => { setItemPlace(item.id, c, sub); if (item.status === 'imported') toast(`Moved to ${placeName(c, sub)}`); }} />
     </div>`}
     ${item.status === 'failed' && open && html`<${FixPanel} item=${item} />`}
+    ${item.status === 'incomplete' && open && html`<div class="fix-panel">
+      <p>${(item.check?.flags || []).filter((f) => f.level === 'incomplete').map((f) => f.message).join('. ') || 'Part of the recipe is missing'}. Add the missing page and the whole recipe is read again together.</p>
+      <div class="btn-row wrap">
+        ${item.kind === 'photo' && html`<button class="btn primary small" onClick=${() => addPage(item, true)}><${Icon} name="camera" size=${16} /> Photograph it</button>
+        <button class="btn ghost small" onClick=${() => addPage(item, false)}><${Icon} name="image" size=${16} /> Pick a photo</button>`}
+        ${canMerge(item.id) && html`<button class="btn ghost small" onClick=${() => mergeWithNext(item.id)}><${Icon} name="merge" size=${16} /> It’s the next one on the list</button>`}
+        <button class="btn ghost small" onClick=${() => openReview(item.id)}><${Icon} name="pencil" size=${16} /> Open it anyway</button>
+      </div>
+    </div>`}
+    ${item.check && item.status !== 'imported' && !open && item.status !== 'reading' && html`<small class="q-by">${readByLabel(item.check)}</small>`}
   </li>`;
 }
 
@@ -167,13 +201,14 @@ export function QueueList({ items, emptyText = 'Nothing waiting.' }) {
   const list = items || s.importQueue || [];
   const c = queueCounts(list);
   if (!list.length) return html`<p class="hint" style="text-align:center;padding:18px 0">${emptyText}</p>`;
-  const finished = c.imported + c.review + c.failed;
+  const finished = c.imported + c.review + c.incomplete + c.failed;
   return html`<div class="queue">
     <div class="q-summary" aria-live="polite">
       <div class="q-bar"><span style=${`width:${(100 * finished) / c.total}%`} /></div>
       <div class="q-counts">
         <span class="n-imported"><b>${c.imported}</b> imported</span>
         <span class="n-review"><b>${c.review}</b> need${c.review === 1 ? 's' : ''} review</span>
+        ${c.incomplete > 0 && html`<span class="n-incomplete"><b>${c.incomplete}</b> missing a page</span>`}
         <span class="n-failed"><b>${c.failed}</b> failed</span>
         ${c.pending + c.reading > 0 && html`<span class="n-pending"><b>${c.pending + c.reading}</b> to go</span>`}
       </div>
@@ -214,10 +249,10 @@ export function QueueView() {
   useEffect(() => { loadQueue(); }, []);
   const items = s.importQueue || [];
   return html`<main class="view no-tabs">
-    <${TopBar} title="Importing links" back="/add/url" right=${html`<button class="text-btn" onClick=${() => setAdding(!adding)}>${adding ? 'Close' : 'Add more'}</button>`} />
+    <${TopBar} title="Importing" back="/" right=${html`<button class="text-btn" onClick=${() => setAdding(!adding)}>${adding ? 'Close' : 'Add links'}</button>`} />
     ${(adding || !items.length) && html`<div class="card" style="margin-bottom:16px"><${BulkUrlForm} onStarted=${() => setAdding(false)} /></div>`}
     <${BlockedNote} />
-    <${QueueList} items=${items} emptyText="No links yet. Paste some above." />
-    <p class="hint" style="text-align:center;margin-top:14px"><${Icon} name="lock" size=${13} style="display:inline;vertical-align:-2px" /> Each link is read from its own website only. Failed links stay here until you fix or remove them.</p>
+    <${QueueList} items=${items} emptyText="Nothing here yet. Paste some links above, or pick several photos from the + button." />
+    <p class="hint" style="text-align:center;margin-top:14px"><${Icon} name="lock" size=${13} style="display:inline;vertical-align:-2px" /> Each link is read from its own website only${items.some((it) => it.check) ? '; photos and PDFs are read by Claude' : ''}. Anything that needs you stays here until you finish or remove it.</p>
   </main>`;
 }

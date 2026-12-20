@@ -10,6 +10,7 @@ import { drafts, takeDraft, setDraft } from '../drafts.js';
 import { openViewer } from '../actions.js';
 import { autoRows } from './importPhoto.js';
 import { markSaved } from '../lib/queue.js';
+import { readByLabel } from '../lib/claude.js';
 
 const blank = () => ({
   title: '', author: '', source: 'manual', source_url: '', hero_image: null, original_photos: [], category: '', subcategory: null,
@@ -86,6 +87,12 @@ export function Editor({ initial, review, embedded = false, onDone, onCancel, sa
 
   const save = async () => {
     if (!r.title.trim()) { toast('Give it a title first'); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    // never save a recipe with a missing page as if it were finished, unless you say it's complete
+    if (r._check?.status === 'incomplete') {
+      const what = r._check.flags.filter((f) => f.level === 'incomplete').map((f) => f.message).join('; ');
+      const ok = await confirmDialog({ title: 'Part of this recipe may be missing', message: `${what}. Save it only if you've added the missing part yourself.`, confirm: 'It’s complete — save' });
+      if (!ok) return;
+    }
     setSaving(true);
     try {
       const rec = {
@@ -98,7 +105,7 @@ export function Editor({ initial, review, embedded = false, onDone, onCancel, sa
         cook_time: parseDuration(r.cook_time),
       };
       const queueId = rec._queueId;
-      delete rec._key; delete rec._suggestedTags; delete rec._keywords; delete rec._scan; delete rec._pages; delete rec._sort; delete rec._queueId;
+      delete rec._check; delete rec._key; delete rec._suggestedTags; delete rec._keywords; delete rec._scan; delete rec._pages; delete rec._sort; delete rec._queueId;
       const saved = await saveRecipe(rec);
       dirty.current = false;
       if (queueId) await markSaved(queueId, saved);
@@ -162,6 +169,7 @@ export function Editor({ initial, review, embedded = false, onDone, onCancel, sa
     </div>`}
 
     ${initial._scan?.quality === 'fair' && html`<div class="banner warn" style="margin:0 0 12px"><${Icon} name="eye" size=${20} /><div><b>Some words may be off.</b> The photo was only partly clear — check the text against it before saving.</div></div>`}
+    ${initial._check && html`<${CheckBanner} check=${initial._check} />`}
     ${initial._scan?.typed && html`<div class="banner" style="margin:0 0 12px"><${Icon} name="pencil" size=${20} /><div>Type the recipe in while looking at the photo above. Tap it to make it bigger.</div></div>`}
     ${initial._scan && !initial._scan.typed && drafts.sort?.lines?.length > 0 && html`<p class="hint" style="margin:0 2px 10px">Lines landed in the wrong places? <button class="text-btn" style="padding:2px" onClick=${() => go('/add/sort')}>Sort them line by line</button></p>`}
     ${review && !embedded && html`<p class="hint" style="margin:0 2px 14px">Check everything against the original, fix anything that came through wrong, then save.${queueLeft ? html` <button class="text-btn" style="padding:4px" onClick=${skipRecipe}>Skip this one</button>` : ''}</p>`}
@@ -244,4 +252,18 @@ export function Editor({ initial, review, embedded = false, onDone, onCancel, sa
       <button class="btn primary" onClick=${save} disabled=${saving}><${Icon} name="check" /> ${saveLabel || (queueLeft ? 'Save & next' : 'Save recipe')}<kbd class="kbd-hint">⏎</kbd></button>
     </div>
   </${Root}>`;
+}
+
+// What the checks found in Claude's reading: missing pages, lines to look at, or all clear.
+function CheckBanner({ check }) {
+  const by = readByLabel(check);
+  const missing = check.flags.filter((f) => f.level === 'incomplete');
+  const review = check.flags.filter((f) => f.level === 'review');
+  if (check.status === 'incomplete') return html`<div class="banner warn check-banner" style="margin:0 0 12px"><${Icon} name="layers" size=${20} /><div>
+    <b>Part of this recipe is missing.</b><ul>${missing.map((f) => html`<li>${f.message}</li>`)}${review.map((f) => html`<li>${f.message}</li>`)}</ul>
+    <small>Nothing was made up to fill the gap. Add the missing part before saving.${by ? ` ${by}.` : ''}</small></div></div>`;
+  if (check.status === 'needs_review') return html`<div class="banner warn check-banner" style="margin:0 0 12px"><${Icon} name="eye" size=${20} /><div>
+    <b>Check ${review.length === 1 ? 'this' : `these ${review.length}`} against the photo:</b><ul>${review.map((f) => html`<li>${f.message}</li>`)}</ul>
+    ${by && html`<small>${by}</small>`}</div></div>`;
+  return html`<div class="banner check-banner" style="margin:0 0 12px"><${Icon} name="check" size=${20} /><div><b>Nothing looked wrong.</b> Still worth a quick look before saving.${by ? html`<br /><small>${by}</small>` : ''}</div></div>`;
 }

@@ -67,6 +67,21 @@ Tap the big **+** button.
 
 **Checking it.** You get the recipe form with the photo pinned at the top. If lines landed in the wrong place, **Sort them line by line** lets you relabel each line (Title, Ingredient, Step, Note, Skip). The photo always stays with the recipe: tap **Original** to see it full-screen. Both the flattened page and the untouched photo are kept.
 
+### Reading photos and PDFs with Claude (optional, paid)
+
+Out of the box, photos are read for free on your phone. If you add a Claude API key (**More → Reading photos & PDFs**), photos and PDFs are read by Claude instead. Claude is much better with two-column pages, fractions like ½, bold print-outs, tip boxes and handwriting. Links, pasted text and typing never use Claude.
+
+- **Which model.** Claude Sonnet 5.5 reads every photo. If what it read has problems a stronger reader could fix (words it couldn't read, a lost ½, columns run together, a tip box among the steps), Claude Opus 5.5 reads it again and the better reading is kept. You can choose **Always Opus** or **Off** instead.
+- **What it costs.** About 5–9¢ a recipe on Sonnet, more when Opus double-checks. $10 of credit is roughly 100–150 recipes. The settings page shows what this device has spent this month. Set a monthly limit at console.anthropic.com (Settings → Limits).
+- **The model reads; the app checks.** Claude only copies the page word for word. The app's own code splits each ingredient into amount / unit / item / preparation / note, and checks the result:
+  - **ok**: nothing looked wrong.
+  - **needs review**: the lines to check are listed at the top of the form.
+  - **incomplete**: "Page 1 of 2", "recipe continues" or a step cut off mid-sentence. It is never saved as a finished recipe. You're asked to photograph the missing page, or it's kept as a draft on the Importing list.
+- **As printed.** Every recipe read by Claude keeps the exact wording from the page, under **As printed** on the recipe.
+- **Many photos at once.** Pick several photos and choose **Separate recipes**. Three are read at a time. Clean ones are saved straight to your box, and the rest wait on the Importing list. The same photo added twice is skipped.
+- **The key** stays in this browser on this device only. It isn't synced or put in backups, and it's only sent to Anthropic. Add it separately on each device. If Claude can't be reached, or the key or credit runs out, the free reader takes over.
+- **Golden tests** for the ingredient splitter and the checks: `node --test tests/golden.test.mjs`. The output contract is `schema/recipe-reading.schema.json` (JSON Schema 2020-12).
+
 ### Many links at once
 
 **+ → From a website → Several links.** Paste as many links as you like, one per line or separated by commas or spaces. Choose a category for the whole batch, or let the app guess for each. The links are read one at a time, and a live list shows each one as **Waiting**, **Imported**, **Needs review** or **Failed**:
@@ -206,7 +221,7 @@ Nothing needs a credit card. If a limit were ever reached, sync pauses until the
 
 ## 8. Privacy, in one paragraph
 
-No analytics. No fonts or scripts from other websites: every library, font and the OCR engine with its English language data is inside this folder. Photos and PDFs are read on your device. **With sync off**, nothing leaves the device except when you add a recipe from a link. Then the app contacts **only that website**, and possibly that site's image address for the photo. **With sync on**, your collection is also stored in your own Firebase project (Google Cloud), readable only with your sync key. The JSON backup (More → Backup & restore) still gives you your own complete copy at any time. It includes recipes, photos, categories, cooking history and open counts.
+No analytics. No fonts or scripts from other websites: every library, font and the OCR engine with its English language data is inside this folder. Photos and PDFs are read on your device, unless you add a Claude API key: then they're sent to Anthropic to be read (and nothing else is). **With sync off**, nothing leaves the device except when you add a recipe from a link. Then the app contacts **only that website**, and possibly that site's image address for the photo. **With sync on**, your collection is also stored in your own Firebase project (Google Cloud), readable only with your sync key. The JSON backup (More → Backup & restore) still gives you your own complete copy at any time. It includes recipes, photos, categories, cooking history and open counts.
 
 ## 9. Good to know
 

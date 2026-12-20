@@ -16,6 +16,8 @@ import './lib/readers.js';
 import { Workspace } from './views/workspace.js';
 import { WeekView } from './views/week.js';
 import { SyncView } from './views/syncView.js';
+import { ClaudeSettings } from './views/claudeSettings.js';
+import { claudeReady } from './lib/claude.js';
 import { More, CategoriesManager, BackupView, ExportPresets, AboutView, SelectionView } from './views/more.js';
 import { ExportSheet } from './views/exportSheet.js';
 import { PrintButton } from './views/printButton.js';
@@ -93,7 +95,7 @@ function SelectionBar() {
 const ADD_OPTIONS = [
   { key: 'url', icon: 'link', c: '#4A88C4', title: 'From a website', sub: 'Paste one link or a whole list — title, photo, ingredients and steps come in for you' },
   { key: 'camera', icon: 'camera', c: '#E0694B', title: 'Snap a photo', sub: 'Cookbook page, index card or clipping — read right on your phone' },
-  { key: 'library', icon: 'image', c: '#5FA05C', title: 'From photos or a PDF', sub: 'Pick pictures from your camera roll, or a PDF of recipes' },
+  { key: 'library', icon: 'image', c: '#5FA05C', title: 'From photos or a PDF', sub: 'Pick one or many pictures from your camera roll, or a PDF of recipes' },
   { key: 'manual', icon: 'pencil', c: '#D9A520', title: 'Type it in', sub: 'A simple form, from scratch' },
 ];
 
@@ -116,7 +118,7 @@ function AddSheet() {
         <span class="ic"><${Icon} name=${o.icon} size=${26} /></span><span><b>${o.title}</b><small>${o.sub}</small></span>
       </button>`)}
     </div>
-    <div class="privacy-note"><${Icon} name="lock" size=${14} /> Photos and text are read on this device${state.sync?.account ? ', then saved recipes sync to your own database' : ' — nothing is uploaded'}.</div>`}
+    <div class="privacy-note"><${Icon} name="lock" size=${14} /> ${claudeReady() ? 'Photos and PDFs are read by Claude; links and text are read on this device' : 'Photos and text are read on this device'}${state.sync?.account ? ', then saved recipes sync to your own database' : claudeReady() ? '' : ' — nothing is uploaded'}.</div>`}
   </${Sheet}>`;
 }
 
@@ -141,6 +143,7 @@ function Screen({ route }) {
       if (b === 'export') return html`<${ExportPresets} />`;
       if (b === 'about') return html`<${AboutView} />`;
       if (b === 'sync') return html`<${SyncView} />`;
+      if (b === 'claude') return html`<${ClaudeSettings} />`;
       return html`<${More} />`;
     default: return html`<${Home} />`;
   }

@@ -20,11 +20,19 @@ export function nativeCamera() {
   });
 }
 
+export const CAPTURE_TIPS = [
+  'Hold the phone square-on, straight above the page',
+  'One page per photo — for a cookbook, keep the gutter (the fold) in view',
+  'Fill the frame with the recipe',
+  'Keep fingers off the text',
+  'If it continues, photograph the next page too, then tap Done',
+];
+
 // Hand finished shots to the scan screens (adding to pages already there, if any).
 function handOff(files) {
   const adding = drafts.scan?.adding;
   if (drafts.scan) drafts.scan.adding = false;
-  if (!adding) { clearQueue(); drafts.pdf = null; drafts.pendingGroup = null; drafts.scan = null; }
+  if (!adding) { clearQueue(); drafts.pdf = null; drafts.pendingGroup = null; drafts.scan = null; drafts.asPages = false; }
   drafts.files = files;
   go('/add/photo', { replace: true });
 }
@@ -33,6 +41,7 @@ export function CameraView() {
   const video = useRef();
   const streamRef = useRef(null);
   const [shots, setShots] = useState([]); // [{ blob, url }]
+  const [tips, setTips] = useState(() => !localStorage.getItem('rb-cam-tips'));
   const [err, setErr] = useState('');
   const [flash, setFlash] = useState(false);
   const [ready, setReady] = useState(false);
@@ -130,8 +139,14 @@ export function CameraView() {
     ${flash && html`<div class="cam-flash" />`}
     <div class="cam-top">
       <button class="cam-close" onClick=${close} aria-label="Close"><${Icon} name="x" size=${26} /></button>
-      <button class="cam-native" onClick=${useNative}>iPhone camera</button>
+      <div><button class="cam-native" onClick=${() => setTips(!tips)} aria-expanded=${tips}>Tips</button>
+      <button class="cam-native" onClick=${useNative}>iPhone camera</button></div>
     </div>
+    ${tips && html`<div class="cam-tips" onClick=${() => { setTips(false); localStorage.setItem('rb-cam-tips', '1'); }}>
+      <b>For the best reading</b>
+      <ul>${CAPTURE_TIPS.map((t) => html`<li>${t}</li>`)}</ul>
+      <small>Tap to close</small>
+    </div>`}
     <div class="cam-bottom">
       <div class="cam-shots">
         ${shots.slice(-3).map((s, i, a) => html`<img src=${s.url} alt="" class=${s.warn ? 'warn' : ''} onClick=${i === a.length - 1 ? dropLast : undefined} />`)}

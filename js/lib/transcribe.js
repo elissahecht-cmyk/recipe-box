@@ -1,4 +1,4 @@
-// Trial: transcribe a recipe page with Claude (vision), verbatim, into JSON.
+// Transcribe a recipe page with Claude (vision), verbatim, into JSON.
 // The model only READS. Splitting lines into amount / unit / item and checking
 // the result is done by plain code afterwards, never by the model.
 import { Anthropic } from '../../vendor/anthropic-sdk.js';
@@ -6,38 +6,8 @@ import { Anthropic } from '../../vendor/anthropic-sdk.js';
 export const MODEL = 'claude-opus-5-5';
 export const PRICE = { input: 4 / 1e6, output: 20 / 1e6 }; // US$ per token, Claude Opus 5.5
 
-const LINE = { type: 'object', additionalProperties: false, required: ['raw', 'bold', 'unclear'], properties: {
-  raw: { type: 'string', description: 'The printed line exactly as it appears, character for character.' },
-  bold: { type: ['string', 'null'], description: 'The part of the line printed in bold, exactly, or null if none.' },
-  unclear: { type: 'boolean', description: 'True if any word in this line could not be read with certainty.' },
-} };
-
-export const SCHEMA = {
-  type: 'object', additionalProperties: false,
-  required: ['source_format', 'title', 'author', 'yield', 'times', 'footer_url', 'page_markers', 'continues', 'ingredient_groups', 'steps', 'notes', 'tips', 'variations', 'unreadable'],
-  properties: {
-    source_format: { type: 'string', enum: ['wprm_print', 'cookbook', 'community_cookbook', 'magazine', 'handwritten', 'other'] },
-    title: { type: 'string' },
-    author: { type: ['string', 'null'] },
-    yield: { type: ['string', 'null'], description: 'The servings/yield text exactly as printed, e.g. "4 -6" or "makes 6 cups".' },
-    times: { type: 'array', items: { type: 'string' }, description: 'Prep/cook/total time labels exactly as printed.' },
-    footer_url: { type: ['string', 'null'] },
-    page_markers: { type: 'array', items: { type: 'string' }, description: 'Text such as "Page 1 of 2", "recipe continues", "(continued)", exactly as printed.' },
-    continues: { type: 'boolean', description: 'True if the page shows the recipe continues elsewhere (another page, overleaf).' },
-    ingredient_groups: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['heading', 'column', 'lines'], properties: {
-      heading: { type: ['string', 'null'] },
-      column: { type: 'string', enum: ['single', 'left', 'right'] },
-      lines: { type: 'array', items: LINE },
-    } } },
-    steps: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['number', 'raw', 'unclear'], properties: {
-      number: { type: ['string', 'null'] }, raw: { type: 'string' }, unclear: { type: 'boolean' },
-    } } },
-    notes: { type: 'array', items: { type: 'string' } },
-    tips: { type: 'array', items: { type: 'string' }, description: 'Tip boxes, margin notes, "Helpful Tip" text.' },
-    variations: { type: 'array', items: { type: 'string' }, description: 'Boxes like "MAKE IT VEGAN", swaps and substitutions.' },
-    unreadable: { type: 'array', items: { type: 'string' }, description: 'Where on the page text could not be read, and why (blur, glare, finger, cut off).' },
-  },
-};
+export { TRANSCRIPTION as SCHEMA } from './contract.js';
+import { TRANSCRIPTION as SCHEMA } from './contract.js';
 
 export const INSTRUCTIONS = `You are transcribing a photographed or scanned recipe page. You are a careful copy typist, not a cook or an editor.
 
@@ -63,30 +33,44 @@ export function fitForModel(canvas) {
   return c;
 }
 
-export async function transcribe(apiKey, canvases) {
-  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2 });
-  const images = canvases.map((c) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.9).split(',')[1] } }));
+export class ReadError extends Error {
+  constructor(message, kind) { super(message); this.kind = kind; this.name = 'ReadError'; }
+}
+
+const PRICES = { 'claude-opus-5-5': { input: 4 / 1e6, output: 20 / 1e6 }, 'claude-sonnet-5-5': { input: 2 / 1e6, output: 10 / 1e6 }, 'claude-sonnet-5': { input: 2 / 1e6, output: 10 / 1e6 }, 'claude-opus-5': { input: 5 / 1e6, output: 25 / 1e6 }, 'claude-opus-4-8': { input: 5 / 1e6, output: 25 / 1e6 } };
+export const priceOf = (model) => PRICES[Object.keys(PRICES).find((k) => String(model || '').startsWith(k))] || PRICE;
+
+export function toJpeg64(canvas) { return canvas.toDataURL('image/jpeg', 0.9).split(',')[1]; }
+
+// images: canvases (or {data: base64 jpeg}). extra: text sent after the images (e.g. a PDF's own text).
+export async function transcribe(apiKey, canvases, { model = MODEL, extra = '', signal } = {}) {
+  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2, timeout: 180000 });
+  const images = canvases.map((c) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: c.data || toJpeg64(c) } }));
+  const ask = `Transcribe this recipe (${images.length} page image${images.length > 1 ? 's' : ''}).` + (extra ? `\n\nThe PDF's own text for these pages is below. Use it to get words and numbers exactly right, but take the order, columns and bold from the images.\n\n${extra}` : '');
   const params = {
-    model: MODEL, max_tokens: 16000,
+    model, max_tokens: 16000,
     system: INSTRUCTIONS,
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
-    messages: [{ role: 'user', content: [...images, { type: 'text', text: `Transcribe this recipe (${images.length} page image${images.length > 1 ? 's' : ''}).` }] }],
+    messages: [{ role: 'user', content: [...images, { type: 'text', text: ask }] }],
   };
   const t0 = performance.now();
   let msg;
   try {
     // if the request is declined by a safety check, let the API retry it on another model
-    msg = await client.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+    msg = await client.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal });
   } catch (e) {
-    if (e?.status !== 400) throw e;
-    msg = await client.messages.create(params); // same request without the fallback option
+    if (e?.status !== 400 || /credit|billing/i.test(e?.message || '')) throw e;
+    msg = await client.messages.create(params, { signal }); // same request without the fallback option
   }
   const ms = performance.now() - t0;
-  if (msg.stop_reason === 'refusal') throw new Error('Claude declined to read this page.');
-  if (msg.stop_reason === 'max_tokens') throw new Error('The answer was cut off (too long).');
-  const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
-  const data = JSON.parse(text);
   const u = msg.usage;
-  const cost = u.input_tokens * PRICE.input + u.output_tokens * PRICE.output;
-  return { data, usage: { input: u.input_tokens, output: u.output_tokens }, cost, ms, model: msg.model };
+  const p = priceOf(msg.model || model);
+  const cost = u.input_tokens * p.input + u.output_tokens * p.output;
+  const meta = { usage: { input: u.input_tokens, output: u.output_tokens }, cost, ms, model: msg.model || model };
+  if (msg.stop_reason === 'refusal') throw Object.assign(new ReadError('Claude declined to read this page.', 'refusal'), meta);
+  if (msg.stop_reason === 'max_tokens') throw Object.assign(new ReadError('The answer was cut off (too long).', 'cut_off'), meta);
+  const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  let data;
+  try { data = JSON.parse(text); } catch { throw Object.assign(new ReadError('Claude’s answer wasn’t in the expected form.', 'bad_json'), meta); }
+  return { data, ...meta };
 }
