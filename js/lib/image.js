@@ -19,7 +19,7 @@ export function makeCanvas(w, h) {
 }
 
 export function drawScaled(source, maxSide) {
-  const w = source.naturalWidth || source.width, h = source.naturalHeight || source.height;
+  const w = source.videoWidth || source.naturalWidth || source.width, h = source.videoHeight || source.naturalHeight || source.height;
   const s = Math.min(1, maxSide / Math.max(w, h));
   const c = makeCanvas(w * s, h * s);
   const ctx = c.getContext('2d');

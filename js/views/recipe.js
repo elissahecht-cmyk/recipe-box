@@ -57,6 +57,7 @@ export function RecipeView({ id }) {
         <a href=${'#/c/' + cat.id}>${cat.name}</a>${sub && html`<span>·</span><a href=${`#/c/${cat.id}/${r.subcategory}`}>${sub}</a>`}
       </div>
       <h1>${r.title}</h1>
+      ${r.author && html`<p class="byline">By ${r.author}</p>`}
       ${r.tags?.length > 0 && html`<div class="tags" style="margin-top:12px">${r.tags.map((t) => html`<button class="tag" onClick=${() => { sessionStorage.setItem('q', t); go('/search'); }}>${t}</button>`)}</div>`}
       <div class="facts">
         ${r.servings && html`<div class="fact"><small>Serves</small><b>${r.servings}</b></div>`}

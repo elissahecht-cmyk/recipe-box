@@ -9,6 +9,7 @@ import { recognize, readPrepared } from '../lib/ocr.js';
 import { loadPhoto, findPage, warpColor, prepareScan } from '../lib/scan.js';
 import { openPdf, pageText, renderPage } from '../lib/pdfimport.js';
 import { classifyText, linesToRecipe } from '../lib/textparse.js';
+import { draftFromPage, joinPages, parseRecipePage } from '../lib/recipeparse.js';
 import { openViewer } from '../actions.js';
 
 // ---------- choosing files ----------
@@ -66,7 +67,7 @@ function ScanFlow({ files }) {
       if (add.length && st.pages.length > add.length) st.cur = st.pages.length - add.length;
       drafts.files = [];
       if (!st.pages.length) { drafts.scan = null; goBack('/'); return; }
-      setStage('crop');
+      setStage('crop'); rerender();
     })();
   }, []);
 
@@ -87,7 +88,7 @@ function ScanFlow({ files }) {
 
   const read = async () => {
     setStage('reading');
-    const photos = []; const texts = []; let worst = null; const cleaned = []; let title = null;
+    const photos = []; const reads = []; let worst = null;
     try {
       for (let i = 0; i < pages.length; i++) {
         const p = pages[i];
@@ -95,41 +96,55 @@ function ScanFlow({ files }) {
         say('Opening the photo…', 0);
         let full = await loadPhoto(p.file);
         for (let t = 0; t < p.turn; t += 90) { const r = rotate90(full, 1); full.width = 0; full = r; }
-        const quad = (p.quad || WHOLE).map((c) => ({ x: c.x * full.width, y: c.y * full.height }));
-        say('Straightening and sharpening…', 0.05);
-        await new Promise((r) => setTimeout(r, 30));
-        const r = await readPrepared(full, { quad, crisp: st.crisp }, (label, f) => say(label, 0.05 + f * 0.9));
+        let quad = (p.quad || WHOLE).map((c) => ({ x: c.x * full.width, y: c.y * full.height }));
+        // corners found automatically are found again on the full-size photo, where the edges are sharper
+        if (p.auto && p.quad) { const fine = findPage(full); if (fine) quad = fine; }
+        // a page already read with the same crop isn't read again (adding page 2 keeps page 1)
+        const key = JSON.stringify([p.quad, p.turn, st.crisp]);
+        let r = p.read?.key === key ? p.read : null;
+        if (!r) {
+          say('Straightening and sharpening…', 0.05);
+          await new Promise((res) => setTimeout(res, 30));
+          const got = await readPrepared(full, { quad, crisp: st.crisp }, (label, f) => say(label, 0.05 + f * 0.9));
+          r = p.read = { key, lines: got.lines, title: got.title, text: got.text, quality: got.quality, rot: got.prepared.info.rot || 0, cleaned: got.prepared.canvas };
+        }
         // keep the photo: the cropped page turned the way the reader found upright, and the untouched original
         say('Saving the photo…', 0.97);
         let flat = p.quad ? warpColor(full, quad, 2000) : drawScaled(full, 2000);
-        const quarter = ((Math.round((r.prepared.info.rot || 0) / 90) % 4) + 4) % 4;
+        const quarter = ((Math.round(r.rot / 90) % 4) + 4) % 4;
         for (let k = 0; k < quarter; k++) { const t = rotate90(flat, 1); flat.width = 0; flat = t; }
         photos.push(await saveImage(await canvasToBlob(flat, 'image/jpeg', 0.85)));
         if (p.quad) { const o = drawScaled(full, 2000); photos.push(await saveImage(await canvasToBlob(o, 'image/jpeg', 0.82))); o.width = 0; }
         flat.width = 0;
         full.width = 0;
-        texts.push(r.text);
-        if (!title && r.title) title = r.title;
-        cleaned.push(r.prepared.canvas);
+        reads.push(r);
         if (!worst || r.quality.score < worst.score) worst = { ...r.quality, page: i };
       }
     } catch (e) {
       console.error(e); await discardImages(photos); setStage('crop'); toast(e.message || 'Something went wrong reading the photo'); return;
     }
-    const res = { text: texts.join('\n\n'), photos, quality: worst, cleaned, title };
+    // "Page 2 of 2" photographed first? put the pages in the order they say
+    const nums = reads.map((r) => parseRecipePage(r.lines).pages);
+    let order = reads.map((_, i) => i);
+    if (nums.every((n) => n) && new Set(nums.map((n) => n.n)).size === nums.length) order.sort((a, b) => nums[a].n - nums[b].n);
+    const res = { reads: order.map((i) => reads[i]), photos, quality: worst, cleaned: reads.map((r) => r.cleaned), title: order.map((i) => reads[i].title).find(Boolean) || null };
     setResult(res);
+    // the printout says there are more pages than were photographed
+    const of = Math.max(0, ...nums.filter(Boolean).map((n) => n.of));
+    const missing = of > pages.length && of <= 6 ? Array.from({ length: of }, (_, k) => k + 1).filter((n) => !nums.some((x) => x?.n === n)) : [];
+    if (missing.length && !st.skipMore) { setStage('more'); res.missing = missing; res.of = of; res.seen = nums.find(Boolean).n; return; }
     if (worst.level === 'poor') setStage('poor'); else finish(res);
   };
 
   const finish = (res, { blank = false } = {}) => {
-    const { lines, meta } = classifyText(blank ? '' : res.text, { title: res.title });
-    drafts.sort = { lines, meta, photos: res.photos, source: 'photo' };
-    const recipe = blank ? {} : linesToRecipe(lines, { ...meta });
-    setDraft({ ...recipe, title: recipe.title || '', source: 'photo', source_url: '', original_photos: res.photos, hero_image: null, tags: [], _key: Math.random(),
+    const { draft, sort } = draftFromPage(blank ? '' : joinPages(res.reads), { title: res.title, photos: res.photos, quality: blank ? null : res.quality });
+    drafts.sort = sort;
+    setDraft({ ...draft, title: blank ? '' : draft.title, ingredients: blank ? [] : draft.ingredients, _key: Math.random(),
       _scan: { quality: blank ? null : res.quality.level, typed: blank } });
     drafts.scan = null;
     go('/review', { replace: true });
   };
+  const morePage = async () => { await discardImages(result.photos); setResult(null); addPage(); };
   const retry = async () => { await discardImages(result.photos); setResult(null); setStage('crop'); };
 
   if (stage === 'load') return html`<main class="view no-tabs"><${TopBar} title="Scan a recipe" /><${Spinner} label="Finding the page…" /></main>`;
@@ -141,6 +156,22 @@ function ScanFlow({ files }) {
         <${Progress} value=${prog?.p || 0} label=${`${prog?.label || 'Getting ready…'}${pages.length > 1 && prog ? ` (page ${prog.page + 1} of ${pages.length})` : ''}`} />
         <p class="hint" style="margin-top:20px"><${Icon} name="lock" size=${13} style="display:inline;vertical-align:-2px" /> Reading happens right here on your device. The first time takes a little longer while the reader loads.</p>
       </div></main>`;
+  }
+
+  if (stage === 'more') {
+    const next = result.missing[0];
+    return html`<main class="view no-tabs">
+      <${TopBar} title="There's another page" back=${false} />
+      <div class="card poor-read">
+        <div class="pr-icon"><${Icon} name="layers" size=${28} /></div>
+        <h3>This says “Page ${result.seen} of ${result.of}”</h3>
+        <p>The rest of the recipe is on ${result.missing.length > 1 ? `pages ${result.missing.join(' and ')}` : `page ${next}`}. Photograph it now and I'll join the text onto this recipe in order.</p>
+      </div>
+      <div class="pr-actions">
+        <button class="btn primary block" onClick=${morePage}><${Icon} name="camera" /> Photograph page ${next}</button>
+        <button class="btn ghost block" onClick=${() => { st.skipMore = true; if (result.quality.level === 'poor') setStage('poor'); else finish(result); }}>Continue without it</button>
+      </div>
+    </main>`;
   }
 
   if (stage === 'poor') {
@@ -255,9 +286,10 @@ function PdfImport({ file }) {
         c.width = 0;
         text += (text ? '\n\n' : '') + t;
       }
-      const { lines, meta } = classifyText(text);
-      drafts.sort = { lines, meta, photos, source: 'photo' };
-      go('/add/sort', { replace: true });
+      const { draft, sort } = draftFromPage(text, { photos, source: 'photo', quality: { level: 'good' } });
+      drafts.sort = sort;
+      setDraft({ ...draft, _key: Math.random() });
+      go('/review', { replace: true });
     } catch (e) { setWork(null); setErr(e.message || String(e)); }
   };
 

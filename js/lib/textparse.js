@@ -179,7 +179,7 @@ export function linesToRecipe(lines, meta = {}) {
   const notes = lines.filter((l) => l.kind === 'note').map((l) => l.text).reduce((acc, t) => (acc && !/[.!?:]$/.test(acc) && /^[a-z]/.test(t) ? acc + ' ' + t : acc ? acc + '\n' + t : t), '');
   return {
     title: title || 'Untitled recipe', ingredients, steps, notes,
-    servings: meta.servings || '', prep_time: meta.prep_time || null, cook_time: meta.cook_time || null,
+    author: meta.author || '', servings: meta.servings || '', prep_time: meta.prep_time || null, cook_time: meta.cook_time || null,
   };
 }
 

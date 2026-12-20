@@ -57,11 +57,15 @@ Tap the big **+** button.
 | How | What happens |
 |---|---|
 | **From a website** | Paste a link. The app reads the recipe card that recipe sites build into their pages (schema.org), or falls back to the page's own headings. You get an editable form before anything is saved. Choose **Several links** to paste a whole list (see below). |
-| **Snap a photo** | The big **Snap a recipe** button on Home opens the camera in one tap. Line the page up in the frame and shoot. Add more photos if a recipe runs over two pages or onto the back of a card. Then check the crop, let the app read it, fix anything, pick a category and save. The app finds the page, straightens it, evens out the lighting and sharpens it before reading, all **on your phone**. If a photo reads badly, it says so and offers a retake or typing it in with the photo beside you. |
+| **Snap a photo** | The big **Snap a recipe** button on Home opens the camera. While you aim, the app outlines the page it sees and tells you live if you're **tilted** (hold the phone flat, straight above the page), if it's **too dark**, **blurry** or **moving**. The outline turns green when it's good to shoot. Then you check the crop (drag the corners if needed) and the app reads it **on your phone**: it finds the white page against the table, flattens it (a page shot at a slant is a trapezoid, so it's pulled back into a rectangle and bent lines are straightened), evens out uneven light and shadows, enlarges and sharpens the text, then reads it in English. |
 | **From photos or a PDF** | The same, using pictures from your camera roll or a PDF. A PDF that has real text is read directly, with no scanning needed. Scanned PDFs are read with OCR. For a PDF of many recipes, choose **One recipe per page** and review them one by one. |
 | **Type it in** | A plain form. |
 
-**After a scan** you get the *Sort the text* screen. Each line is already labelled Title, Ingredient, Step, Note or Skip. Tap a label to fix one, edit the text in place, or join a line onto the one above. The **⋯** menu can mark everything from a line down as Steps. Then you check the recipe form, with the original photo pinned at the top for comparison. The photo always stays attached to the recipe: tap **Original** on the recipe to see it full-screen, and pinch to zoom.
+**How a printed recipe page is sorted.** The title is the biggest text at the top. The **Ingredients**, **Instructions** and **Notes** headings split the page: one ingredient per bullet, one step per number, and Notes (plus the introduction) go in the notes. **Servings/Serves** and **Author** are picked up. The page clutter a browser adds when printing is thrown away: the header line with the recipe and site name, the date and time, the web address along the bottom, "Page 1 of 2", and star ratings like "5 from 3 votes". The web address is kept as the recipe's source.
+
+**Recipes over two pages.** If a page says "Page 1 of 2", the app asks you to photograph page 2 and joins the text onto the same recipe, in page order. Page 1 isn't read again.
+
+**Checking it.** You get the recipe form with the photo pinned at the top. If lines landed in the wrong place, **Sort them line by line** lets you relabel each line (Title, Ingredient, Step, Note, Skip). The photo always stays with the recipe: tap **Original** to see it full-screen. Both the flattened page and the untouched photo are kept.
 
 ### Many links at once
 
@@ -83,12 +87,26 @@ On a screen at least 1000 px wide, the app gets a sidebar. Click **Add recipes**
 
 Keyboard: **Enter** in the title or any one-line box saves and moves to the next recipe. **⌘/Ctrl+Enter** saves from anywhere. **Tab** moves through the fields. **Alt+1…9** picks the category and **Alt+Shift+1…9** the subcategory. **Alt+↑/↓** moves through the queue. Press **?** to see them all. (Alt is ⌥ Option on a Mac.)
 
-### Websites that block importing (most of them, on iPhone)
+### When a website won't let the app read it
 
-Browsers don't let one website's page read another website's page. Most recipe sites block it, so a pasted link often can't be read directly on an iPhone. Two private ways round it (neither uses any outside service):
+Browsers don't let one website read another website's pages unless that site allows it, and most recipe sites don't. The app doesn't try to get around that. Instead:
 
-1. **Recipe Grabber bookmark (recommended).** Set it up once from **More → Recipe Grabber for websites**. Then, on any recipe page in Safari, tap the bookmark, then the orange bar. The recipe is copied; in Recipe Box tap **+ → From a website → Paste**.
-2. **Copy the text.** In Safari use **Reader** view, select all, copy, and paste into the app. You'll sort the lines just like after a scan.
+1. **The print version, automatically.** If the app can read the page, it looks for the recipe's print page (most food blogs have one, e.g. `pamelasalzman.com/wprm_print/easy-super-green-soup-recipe`) and reads that: it's just the recipe, with no ads or story.
+2. **If the site blocks the app**, it says so: *"This site blocked us. Try the print version, or copy and paste the recipe text."* **Open the print version** opens that page in Safari. Select all, copy, come back and paste.
+3. **Paste recipe text.** The big box on the **From a website** screen. Paste text from anywhere (a print page, an email, a post). It's sorted with the same Ingredients / Instructions / Notes reader as photos.
+4. **Share from Safari.** iPhone doesn't let web apps appear in the Share menu (only App Store apps can), so the closest thing is a one-time Shortcut, **Send to Recipe Box**: set it up from **More → Share from Safari**. On a recipe page tap **Share → Send to Recipe Box**, then **Paste** in the app. (On Android, the installed app shows up in the Share menu directly.)
+5. **Save as PDF.** In Safari, Share → **Print** → save the PDF to Files, then **+ → From photos or a PDF**. It's read with the same reader.
+
+The **Recipe Grabber** bookmark (More → Recipe Grabber) still works too.
+
+**Which to use for which site**
+
+- **Food blogs** (most have a Print or Jump to Recipe button): paste the link. If it's blocked, tap **Open the print version** and copy and paste from there.
+- **Big recipe sites and magazines** (NYT Cooking, Bon Appétit, Serious Eats, Allrecipes): these nearly always block apps. Use **Send to Recipe Box** from the Share menu, or the Recipe Grabber. Both keep the photo, times and servings.
+- **Paywalled sites:** sign in in Safari first, then use the shortcut or copy the text.
+- **Emails, Facebook or Instagram posts, notes:** copy the text and use **Paste recipe text**.
+- **Pages that won't let you select text:** save as a PDF and import it, or take a screenshot and import it as a photo.
+- **Printed pages and cookbooks:** snap a photo.
 
 ## 5. Everyday use
 
@@ -195,7 +213,7 @@ No analytics. No fonts or scripts from other websites: every library, font and t
 - **Updates:** after you upload a new version to your host, open the app twice. The first launch fetches the update in the background and the second one uses it.
 - **Keep-screen-on** in cook mode needs iOS 16.4 or newer. Older iOS versions had a bug in home-screen apps that Apple fixed in iOS 18.4. If the badge says the screen may dim, set **Settings → Display & Brightness → Auto-Lock** to a longer time while you cook.
 - **OCR** reads printed English well. Handwriting and fancy script fonts come through poorly, so plan to fix those by hand.
-- **Photos taken at a steep angle:** the app straightens tilted pages and fixes uneven lighting, but it doesn't flatten a page shot strongly from the side. Use **Crop**, and hold the phone roughly square to the page.
+- **Photos:** best when shot from straight above in even light, with the whole page in the frame. Pages shot at a slant, curled at the corners, or half in shadow are corrected, but a very blurry photo can't be: the app warns you before the shot, and marks a fair read with "Some words may be off".
 
 ## What's in this folder
 

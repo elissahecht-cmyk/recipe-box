@@ -168,3 +168,53 @@ export function parseRecipeHtml(htmlText, url) {
     pageText: found ? '' : cleanText(doc.body?.innerText || doc.body?.textContent || '').slice(0, 20000),
   };
 }
+
+// ---------- print versions ----------
+// Most food blogs use one of a few recipe-card plugins, and each has a plain
+// print page: just the recipe, set out as title / Ingredients / Instructions /
+// Notes. Links found on the page come first, then a guess from the address.
+export function printCandidates(url, htmlText) {
+  const out = [];
+  const add = (u) => { try { const a = new URL(u, url).href; if (a !== url && !out.includes(a)) out.push(a); } catch {} };
+  if (htmlText) {
+    const doc = new DOMParser().parseFromString(htmlText, 'text/html');
+    const sel = [
+      'a.wprm-recipe-print', 'a[href*="/wprm_print/"]', // WP Recipe Maker
+      'a.tasty-recipes-print-button', 'a[href*="/tasty-recipes/print"]', 'a.tasty-recipes-print-link', // Tasty Recipes
+      'a.mv-create-print-button', 'a[href*="/mv-create/print"]', 'a[href*="mv_create_print"]', // Mediavine Create
+      'a[href*="easyrecipe-print"]', 'a.zip-recipe-print', 'a[href*="print-recipe"]', 'a[href*="/print/"]',
+    ].join(',');
+    for (const a of doc.querySelectorAll(sel)) { const h = a.getAttribute('href'); if (h && !/^javascript:|^#/i.test(h)) add(h); }
+    // WP Recipe Maker also writes the print link into a data attribute or script
+    const m = htmlText.match(/https?:\\?\/\\?\/[^"'\s]+?\\?\/wprm_print\\?\/[^"'\s<]+/);
+    if (m) add(m[0].replace(/\\\//g, '/'));
+  }
+  try {
+    const u = new URL(url);
+    const slug = u.pathname.split('/').filter(Boolean).pop();
+    if (slug && !/wprm_print|print/i.test(u.pathname)) add(`${u.origin}/wprm_print/${slug}`);
+  } catch {}
+  return out;
+}
+
+// A page's readable text with its line breaks (headings, list items, paragraphs
+// on their own lines), so the page reader can find the sections.
+export function pageLines(htmlText) {
+  const doc = new DOMParser().parseFromString(htmlText, 'text/html');
+  doc.querySelectorAll('script,style,noscript,svg,iframe,template,nav,footer,header:not(.wprm-recipe-header),form,button,.wprm-recipe-rating,.tasty-recipes-ratings,.wprm-recipe-image,.wprm-call-to-action').forEach((e) => e.remove());
+  const lines = []; let cur = '';
+  const BLOCK = /^(P|DIV|LI|H[1-6]|TR|BR|SECTION|ARTICLE|UL|OL|DT|DD|TABLE|BLOCKQUOTE|HEADER|MAIN|FIGCAPTION)$/;
+  const flush = () => { const t = cur.replace(/\s+/g, ' ').trim(); if (t) lines.push(t); cur = ''; };
+  const walk = (n) => {
+    if (n.nodeType === 3) { cur += n.nodeValue; return; }
+    if (n.nodeType !== 1) return;
+    const block = BLOCK.test(n.tagName);
+    if (block) flush();
+    if (n.tagName === 'LI') cur += '• ';
+    if (/^H[1-6]$/.test(n.tagName) && lines.length) lines.push('');
+    for (const c of n.childNodes) walk(c);
+    if (block) flush();
+  };
+  walk(doc.body || doc.documentElement);
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n');
+}

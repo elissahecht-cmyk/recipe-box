@@ -21,6 +21,17 @@ import { ExportSheet } from './views/exportSheet.js';
 import { PrintButton } from './views/printButton.js';
 import { stopSelecting, openExport } from './actions.js';
 
+// Shared into the app from another app's share sheet (Android, desktop Chrome):
+// the link or text arrives as ?url=…&text=… and goes to "From a website".
+(() => {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('url') && !q.has('text')) return;
+  const next = new URLSearchParams();
+  for (const k of ['url', 'text']) if (q.get(k)) next.set(k, q.get(k));
+  history.replaceState(null, '', location.pathname);
+  go('/add/url?' + next, { replace: true });
+})();
+
 function applyTheme(pref) {
   const dark = pref === 'dark' || (pref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';

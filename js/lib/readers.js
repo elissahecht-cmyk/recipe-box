@@ -6,7 +6,7 @@ import { loadPhoto, findPage, warpColor } from './scan.js';
 import { readPrepared } from './ocr.js';
 import { rotate90, canvasToBlob, drawScaled } from './image.js';
 import { openPdf, pageText, renderPage } from './pdfimport.js';
-import { classifyText, linesToRecipe } from './textparse.js';
+import { draftFromPage, joinPages } from './recipeparse.js';
 
 const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
 const isImage = (f) => /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp|gif|bmp|tiff?)$/i.test(f.name || '');
@@ -24,31 +24,31 @@ export async function scanPhoto(blob, onProgress) {
   photos.push(await saveImage(await canvasToBlob(flat, 'image/jpeg', 0.85)));
   if (quad) { const o = drawScaled(full, 2000); photos.push(await saveImage(await canvasToBlob(o, 'image/jpeg', 0.82))); o.width = 0; }
   flat.width = 0; full.width = 0; r.prepared.canvas.width = 0;
-  return { text: r.text, title: r.title, quality: r.quality, photos };
+  return { text: r.text, title: r.title, lines: r.lines, quality: r.quality, photos };
 }
 
-function draftFromText(text, { title, photos = [], source = 'photo', quality = null } = {}) {
-  const { lines, meta } = classifyText(text, { title });
-  const recipe = linesToRecipe(lines, { ...meta });
-  return { ...recipe, title: recipe.title || title || '', source, source_url: '', original_photos: photos, hero_image: null, tags: [], _scan: quality ? { quality: quality.level } : undefined };
+// The same page reader as the camera and the paste box: title, labels, Ingredients / Instructions / Notes.
+function draft(input, opts) {
+  const { draft: d, sort } = draftFromPage(input, opts);
+  return { ...d, _sort: sort };
 }
 
 const say = (item, label) => setProgress(item.id, label);
 
 registerReader('photo', async (item) => {
-  const texts = []; const photos = []; let worst = null; let title = null;
+  const pages = []; const photos = []; let worst = null; let title = null;
   for (let i = 0; i < item.files.length; i++) {
     const blob = await getImageBlob(item.files[i]);
     if (!blob) return { status: 'failed', reason: 'error', note: 'The photo is no longer stored — add it again' };
     const r = await scanPhoto(blob, (label) => say(item, `${item.files.length > 1 ? `Photo ${i + 1}: ` : ''}${label}`));
-    texts.push(r.text); photos.push(...r.photos);
+    pages.push(r); photos.push(...r.photos);
     if (!title && r.title) title = r.title;
     if (!worst || r.quality.score < worst.score) worst = r.quality;
   }
-  const draft = draftFromText(texts.join('\n\n'), { title, photos, quality: worst });
+  const d = draft(joinPages(pages), { title, photos, quality: worst });
   const poor = worst.level === 'poor';
   return {
-    status: 'review', draft, title: draft.title || item.name, quality: worst.level,
+    status: 'review', draft: d, title: d.title || item.name, quality: worst.level,
     note: poor ? 'This photo didn’t read well — check it closely or type it in' : worst.level === 'fair' ? 'Some words may be off' : '',
   };
 });
@@ -75,14 +75,14 @@ registerReader('pdf', async (item) => {
     c.width = 0;
     text += (text ? '\n\n' : '') + t;
   }
-  const draft = draftFromText(text, { photos, quality: worst });
-  if (!draft.ingredients.length && !draft.steps.length && !draft.title) return { status: 'failed', reason: 'norecipe', note: 'No text found on this page', draft };
-  return { status: 'review', draft, title: draft.title || item.name, note: worst?.level === 'poor' ? 'This page didn’t read well — check it closely' : '' };
+  const d = draft(text, { photos, quality: worst, source: 'photo' });
+  if (!d.ingredients.length && !d.steps.length && d.title === 'Untitled recipe') return { status: 'failed', reason: 'norecipe', note: 'No text found on this page', draft: d };
+  return { status: 'review', draft: d, title: d.title || item.name, note: worst?.level === 'poor' ? 'This page didn’t read well — check it closely' : '' };
 });
 
 registerReader('text', async (item) => {
-  const draft = draftFromText(item.text, { source: 'manual' });
-  return { status: 'review', draft, title: draft.title || item.name };
+  const d = draft(item.text, { source: 'manual' });
+  return { status: 'review', draft: d, title: d.title || item.name };
 });
 
 // ---------- adding files ----------

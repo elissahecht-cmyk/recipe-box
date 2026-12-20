@@ -5,7 +5,7 @@ import { TopBar, Sheet, Empty, RecipeRow, confirmDialog, Progress, catOf } from 
 import { CATEGORY_COLORS, slug } from '../defaults.js';
 import { exportBackup, readBackup, importBackup } from '../lib/backup.js';
 import { shareOrDownload } from './exportSheet.js';
-import { BOOKMARKLET } from './importUrl.js';
+import { BOOKMARKLET, SHORTCUT_JS } from './importUrl.js';
 import { go, useRoute } from '../router.js';
 import { openExport, startSelecting, stopSelecting } from '../actions.js';
 import { sortRecipes } from '../lib/format.js';
@@ -54,6 +54,7 @@ export function More() {
     <div class="menu-label">Help</div>
     <ul class="menu">
       <${Item} icon="link" c="#4A88C4" title="Recipe Grabber for websites" sub="One-time setup for sites that block importing" href="#/more/about?grabber=1" />
+      <${Item} icon="share" c="#5FA05C" title="Share from Safari" sub="Send recipes to the app from the Share menu" href="#/more/about?share=1" />
       <${Item} icon="lock" c="#2E7F87" title="Privacy & where your recipes live" href="#/more/about" />
     </ul>
   </main>`;
@@ -254,6 +255,7 @@ export function BackupView() {
 export function AboutView() {
   const route = useRoute();
   const grabber = route.query.get('grabber');
+  const share = route.query.get('share');
   const [persisted, setPersisted] = useState(null);
   useEffect(() => { navigator.storage?.persisted?.().then(setPersisted).catch(() => {}); }, []);
   const copy = async () => {
@@ -274,8 +276,46 @@ export function AboutView() {
     <details style="margin-top:10px"><summary class="hint">Show the code</summary><textarea class="textarea mono" readonly style="min-height:120px;font-size:11px;margin-top:6px" onFocus=${(e) => e.target.select()}>${BOOKMARKLET}</textarea></details>
     <p class="hint">On a computer you can just drag this link to your bookmarks bar: <a class="bookmarklet" href=${BOOKMARKLET} onClick=${(e) => { e.preventDefault(); toast('Drag it to your bookmarks bar instead'); }}>Recipe Grabber</a></p>
   </div>`;
+  const copyJs = async () => {
+    try { await navigator.clipboard.writeText(SHORTCUT_JS); toast('Copied the shortcut script'); }
+    catch { toast('Long-press the script below and copy it'); }
+  };
+  const shortcut = html`<div class="card" id="shortcut">
+    <h3>“Send to Recipe Box” in Safari's Share menu</h3>
+    <p><b>Why a shortcut:</b> iPhone doesn't let web apps (apps added to the Home Screen from Safari) appear in the Share menu — only App Store apps can. A Shortcut is the closest thing: it shows up in Safari's Share menu, copies the recipe from the page you're on, and you paste it in Recipe Box. It runs on your phone and sends nothing anywhere.</p>
+    <b>Set it up once (about 2 minutes)</b>
+    <ol class="how">
+      <li>Tap <b>Copy shortcut script</b> below.</li>
+      <li>Open the <b>Shortcuts</b> app → <b>+</b>. Name it <b>Send to Recipe Box</b>.</li>
+      <li>Tap the <span class="kbd">ⓘ</span> (or the name at the top) → turn on <b>Show in Share Sheet</b>. Set it to receive <b>Safari web pages</b> only.</li>
+      <li>Add the action <b>Run JavaScript on Web Page</b>. Delete the sample code in it and paste the script.</li>
+      <li>Add the action <b>Copy to Clipboard</b>.</li>
+      <li>Add <b>Show Notification</b> with the text: <i>Copied — open Recipe Box and tap Paste</i>. Tap Done.</li>
+    </ol>
+    <b>Using it</b>
+    <ol class="how">
+      <li>On a recipe page in Safari, tap <span class="kbd">Share</span> → <b>Send to Recipe Box</b>. The first time, tap <b>Allow</b>.</li>
+      <li>Open Recipe Box → <b>+ → From a website → Paste from clipboard</b>.</li>
+    </ol>
+    <button class="btn primary block" onClick=${copyJs}><${Icon} name="clipboard" /> Copy shortcut script</button>
+    <details style="margin-top:10px"><summary class="hint">Show the script</summary><textarea class="textarea mono" readonly style="min-height:100px;font-size:11px;margin-top:6px" onFocus=${(e) => e.target.select()}>${SHORTCUT_JS}</textarea></details>
+    <p class="hint">On Android, add Recipe Box to your home screen from Chrome and it appears in the Share menu by itself.</p>
+  </div>`;
+  const methods = html`<div class="card" id="methods">
+    <h3>Which way to add a recipe from a website</h3>
+    <ul class="how">
+      <li><b>Food blogs with a “Print” or “Jump to recipe” button</b> (most of them): paste the link. If the site blocks the app, tap <b>Open the print version</b>, copy the text there and paste it. Print pages are clean: no ads, no life story.</li>
+      <li><b>Big recipe sites and magazines</b> (NYT Cooking, Bon Appétit, Serious Eats, Allrecipes…): these almost always block apps. Use the <b>Share → Send to Recipe Box</b> shortcut, or the Recipe Grabber bookmark — they keep the photo, times and servings.</li>
+      <li><b>Paywalled sites</b> (NYT Cooking, Cook's Illustrated): sign in in Safari first, then use the shortcut or copy the text. The app can't sign in for you.</li>
+      <li><b>Anything else — emails, Facebook posts, Instagram captions, notes</b>: copy the text and use <b>Paste recipe text</b>.</li>
+      <li><b>Pages that won't let you select text</b>: Share → Print → save as PDF, then import the PDF. Or take a screenshot and import it as a photo.</li>
+      <li><b>Printed pages and cookbooks</b>: Scan with the camera.</li>
+    </ul>
+  </div>`;
   return html`<main class="view">
-    <${TopBar} back="/more" title=${grabber ? 'Recipe Grabber' : 'Privacy & storage'} />
+    <${TopBar} back="/more" title=${grabber ? 'Recipe Grabber' : share ? 'Share from Safari' : 'Privacy & storage'} />
+    ${share && shortcut}
+    ${(share || grabber) && methods}
     ${grabber && grab}
     <div class="card">
       ${state.sync?.account ? html`<h3>On this device, and synced to your own database</h3>
@@ -292,5 +332,7 @@ export function AboutView() {
       <p style="margin:0" class="hint">Storage protection: ${persisted == null ? 'unknown' : persisted ? 'on — the browser won’t clear it to save space' : 'not granted yet (home-screen apps on iPhone are protected automatically)'}.</p>
     </div>
     ${!grabber && grab}
+    ${!share && shortcut}
+    ${!share && !grabber && methods}
   </main>`;
 }

@@ -8,6 +8,7 @@ import { go } from '../router.js';
 import { goBack } from '../ui.js';
 import { drafts, clearQueue } from '../drafts.js';
 import { canvasToBlob, makeCanvas } from '../lib/image.js';
+import { checkFrame } from '../lib/framecheck.js';
 
 export function nativeCamera() {
   return new Promise((resolve) => {
@@ -36,6 +37,9 @@ export function CameraView() {
   const [flash, setFlash] = useState(false);
   const [ready, setReady] = useState(false);
   const [res, setRes] = useState('');
+  const [check, setCheck] = useState(null); // live checks: page outline, tilt, light, sharpness
+  const prevFrame = useRef(null);
+  const stage = useRef();
 
   useEffect(() => {
     let stopped = false;
@@ -60,6 +64,22 @@ export function CameraView() {
     return () => { stopped = true; streamRef.current?.getTracks().forEach((t) => t.stop()); };
   }, []);
   useEffect(() => () => shots.forEach((s) => URL.revokeObjectURL(s.url)), []);
+  // a few times a second, look at a small copy of the picture
+  useEffect(() => {
+    if (!ready) return;
+    let alive = true, timer;
+    const tick = () => {
+      if (!alive) return;
+      const v = video.current;
+      if (v?.videoWidth && !document.hidden) {
+        try { const r = checkFrame(v, prevFrame.current); prevFrame.current = { g: r.g }; delete r.g; setCheck(r); } catch (e) { console.warn(e); }
+      }
+      timer = setTimeout(tick, 280);
+    };
+    tick();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [ready]);
+
 
   const snap = async () => {
     const v = video.current; if (!v?.videoWidth) return;
@@ -76,8 +96,11 @@ export function CameraView() {
       c.getContext('2d').drawImage(v, 0, 0);
       blob = await canvasToBlob(c, 'image/jpeg', 0.92); c.width = 0;
     }
-    setShots((s) => [...s, { blob, url: URL.createObjectURL(blob) }]);
+    const warn = check && !check.ok && ['tilted', 'dark', 'blurry', 'moving'].find((p) => check.problems.includes(p));
+    setShots((s) => [...s, { blob, url: URL.createObjectURL(blob), warn }]);
+    if (warn) toast({ tilted: 'That one was taken at a slant', dark: 'That one looks dark', blurry: 'That one may be blurry', moving: 'The phone was moving — it may be blurry' }[warn] + '. Tap its picture to take it again.');
   };
+  const dropLast = () => setShots((s) => { const last = s[s.length - 1]; if (last) URL.revokeObjectURL(last.url); return s.slice(0, -1); });
   const finish = () => { if (!shots.length) return; const files = shots.map((s, i) => new File([s.blob], `page-${i + 1}.jpg`, { type: 'image/jpeg' })); streamRef.current?.getTracks().forEach((t) => t.stop()); handOff(files); };
   const useNative = async () => { streamRef.current?.getTracks().forEach((t) => t.stop()); const files = await nativeCamera(); if (files.length) handOff([...shots.map((s, i) => new File([s.blob], `page-${i + 1}.jpg`, { type: 'image/jpeg' })), ...files]); };
   const close = () => { if (drafts.scan?.adding) { drafts.scan.adding = false; go('/add/photo', { replace: true }); } else goBack('/'); };
@@ -98,8 +121,12 @@ export function CameraView() {
 
   return html`<main class="camera">
     <video ref=${video} autoplay playsinline muted />
-    <div class="cam-guide" aria-hidden="true"><i class="tl" /><i class="tr" /><i class="bl" /><i class="br" />
-      <span>${shots.length ? `Page ${shots.length + 1} — or tap Done` : 'Fit the recipe inside the frame'}</span></div>
+    <${PageOutline} video=${video} check=${check} />
+    <div class=${'cam-guide' + (check ? (check.ok ? ' ok' : ' warn') : '')} aria-hidden="true"><i class="tl" /><i class="tr" /><i class="bl" /><i class="br" /></div>
+    <div class=${'cam-hint' + (check ? (check.ok ? ' ok' : ' warn') : '')} role="status" aria-live="polite">
+      ${check ? check.hint : 'Shoot straight down, with the whole page in the frame'}
+      ${shots.length > 0 && html`<small>Page ${shots.length + 1} — or tap Done</small>`}
+    </div>
     ${flash && html`<div class="cam-flash" />`}
     <div class="cam-top">
       <button class="cam-close" onClick=${close} aria-label="Close"><${Icon} name="x" size=${26} /></button>
@@ -107,7 +134,7 @@ export function CameraView() {
     </div>
     <div class="cam-bottom">
       <div class="cam-shots">
-        ${shots.slice(-3).map((s) => html`<img src=${s.url} alt="" />`)}
+        ${shots.slice(-3).map((s, i, a) => html`<img src=${s.url} alt="" class=${s.warn ? 'warn' : ''} onClick=${i === a.length - 1 ? dropLast : undefined} />`)}
         ${shots.length > 0 && html`<b>${shots.length}</b>`}
       </div>
       <button class="cam-shutter" onClick=${snap} disabled=${!ready} aria-label="Take photo"><span /></button>
@@ -115,4 +142,16 @@ export function CameraView() {
     </div>
     ${res && html`<div class="cam-res">${res}</div>`}
   </main>`;
+}
+
+// The page the camera found, drawn over the picture (green when it's good to go).
+function PageOutline({ video, check }) {
+  const v = video.current;
+  if (!check?.quad || !v?.videoWidth) return null;
+  const W = v.clientWidth, H = v.clientHeight, vw = v.videoWidth, vh = v.videoHeight;
+  const k = Math.max(W / vw, H / vh), ox = (W - vw * k) / 2, oy = (H - vh * k) / 2; // object-fit: cover
+  const pts = check.quad.map((p) => `${(ox + p.x * vw * k).toFixed(1)},${(oy + p.y * vh * k).toFixed(1)}`).join(' ');
+  return html`<svg class="cam-outline" width=${W} height=${H} viewBox=${`0 0 ${W} ${H}`} aria-hidden="true">
+    <polygon points=${pts} class=${check.ok ? 'ok' : 'warn'} />
+  </svg>`;
 }

@@ -12,7 +12,7 @@ import { autoRows } from './importPhoto.js';
 import { markSaved } from '../lib/queue.js';
 
 const blank = () => ({
-  title: '', source: 'manual', source_url: '', hero_image: null, original_photos: [], category: '', subcategory: null,
+  title: '', author: '', source: 'manual', source_url: '', hero_image: null, original_photos: [], category: '', subcategory: null,
   tags: [], servings: '', prep_time: null, cook_time: null, ingredients: [], steps: [], notes: '', is_favorite: false,
 });
 
@@ -98,7 +98,7 @@ export function Editor({ initial, review, embedded = false, onDone, onCancel, sa
         cook_time: parseDuration(r.cook_time),
       };
       const queueId = rec._queueId;
-      delete rec._key; delete rec._suggestedTags; delete rec._keywords; delete rec._scan; delete rec._queueId;
+      delete rec._key; delete rec._suggestedTags; delete rec._keywords; delete rec._scan; delete rec._pages; delete rec._sort; delete rec._queueId;
       const saved = await saveRecipe(rec);
       dirty.current = false;
       if (queueId) await markSaved(queueId, saved);
@@ -190,6 +190,8 @@ export function Editor({ initial, review, embedded = false, onDone, onCancel, sa
       </div>
       ${suggestions.length > 0 && html`<div class="tag-suggest">${suggestions.map((t) => html`<button onClick=${() => addTag(t)}>+ ${t}</button>`)}</div>`}
     </div>
+
+    <label class="field"><span class="label">Author <small>optional</small></span><input class="input" value=${r.author || ''} onInput=${(e) => set({ author: e.target.value })} placeholder="Who wrote it" autocapitalize="words" /></label>
 
     <div class="grid-3">
       <label class="field"><span class="label">Serves</span><input class="input" value=${r.servings} onInput=${(e) => set({ servings: e.target.value })} placeholder="4" /></label>

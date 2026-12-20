@@ -7,6 +7,7 @@
 //                 scale to ~300 DPI text size, then grayscale, even lighting,
 //                 denoise, contrast and sharpen — in a single resample.
 import { loadImage, makeCanvas, drawScaled } from './image.js';
+import { findMarks } from './marks.js';
 
 const MAX_SIDE = 4032;       // an iPhone photo, full size
 const MAX_PIXELS = 12e6;     // stay well under iOS's canvas limit (16.7 MP)
@@ -77,7 +78,7 @@ function percentile(g, p, step = 1, filter) {
 // ---------- finding the page ----------
 // The paper is the biggest bright region. Returns corners [tl, tr, br, bl] in
 // the canvas's pixels, or null if the page fills the frame / can't be told apart.
-export function findPage(canvas) {
+function paperBlob(canvas) {
   const small = drawScaled(canvas, 640);
   const k = canvas.width / small.width;
   const w = small.width, h = small.height;
@@ -112,6 +113,36 @@ export function findPage(canvas) {
     if (n > best.n) best = { n, id };
   }
   small.width = 0;
+  return { lab, best, w, h, k };
+}
+
+// The paper's outline at low resolution (holes for text filled in), so everything
+// outside the sheet - the table, the wood - can be blanked before reading.
+export function paperMask(canvas) {
+  const { lab, best, w, h, k } = paperBlob(canvas);
+  if (best.n < w * h * 0.08) return null;
+  const m = new Uint8Array(w * h);
+  // background = not paper and reachable from the photo's edge; the rest is the sheet
+  const out = new Uint8Array(w * h); const q = new Int32Array(w * h); let qt = 0, qh = 0;
+  for (let x = 0; x < w; x++) for (const y of [0, h - 1]) { const p = y * w + x; if (lab[p] !== best.id && !out[p]) { out[p] = 1; q[qt++] = p; } }
+  for (let y = 0; y < h; y++) for (const x of [0, w - 1]) { const p = y * w + x; if (lab[p] !== best.id && !out[p]) { out[p] = 1; q[qt++] = p; } }
+  while (qh < qt) {
+    const p = q[qh++]; const x = p % w, y = (p / w) | 0;
+    for (const nb of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) if (nb >= 0 && !out[nb] && lab[nb] !== best.id) { out[nb] = 1; q[qt++] = nb; }
+  }
+  // grow the sheet back a little (finding it shaved its edges)
+  const R = 5;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!out[y * w + x]) { m[y * w + x] = 1; continue; }
+    let near = false;
+    for (let dy = -R; dy <= R && !near; dy += 1) { const yy = y + dy; if (yy < 0 || yy >= h) continue; for (let dx = -R; dx <= R; dx += 1) { const xx = x + dx; if (xx >= 0 && xx < w && !out[yy * w + xx]) { near = true; break; } } }
+    if (near) m[y * w + x] = 1;
+  }
+  return { m, w, h, k };
+}
+
+export function findPage(canvas) {
+  const { lab, best, w, h, k } = paperBlob(canvas);
   if (best.n < w * h * 0.08) return null;
   // corners two ways: along the diagonals, and along the axes (for pages turned ~45°)
   const ext = { tl: [1e9], tr: [-1e9], br: [-1e9], bl: [-1e9], T: [1e9], R: [-1e9], B: [-1e9], L: [1e9] };
@@ -134,13 +165,58 @@ export function findPage(canvas) {
   const pt = (e) => ({ x: e[1], y: e[2] });
   const A = [pt(ext.tl), pt(ext.tr), pt(ext.br), pt(ext.bl)];
   const B = orderCorners([pt(ext.T), pt(ext.R), pt(ext.B), pt(ext.L)]);
-  const quad = polyArea(B) > polyArea(A) * 1.05 ? B : A;
+  let quad = polyArea(B) > polyArea(A) * 1.05 ? B : A;
   const area = polyArea(quad);
   if (area < w * h * 0.08 || best.n < area * 0.6 || !convexish(quad)) return null;
+  // Extreme points land on curled or torn corners. Fit a straight line along the
+  // middle of each edge instead, and put the corners where those lines meet.
+  const refined = refineQuad(lab, best.id, w, h, quad);
+  if (refined) quad = refined;
   // grow back what the shaving took off
   const cx = quad.reduce((a, p) => a + p.x, 0) / 4, cy = quad.reduce((a, p) => a + p.y, 0) / 4;
   return quad.map((p) => { const dx = p.x - cx, dy = p.y - cy, L = Math.hypot(dx, dy) || 1;
     return { x: Math.min(canvas.width, Math.max(0, (p.x + 0.5 + (dx / L) * 4) * k)), y: Math.min(canvas.height, Math.max(0, (p.y + 0.5 + (dy / L) * 4) * k)) }; });
+}
+function refineQuad(lab, id, w, h, quad) {
+  const edge = [];
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const p = y * w + x; if (lab[p] !== id) continue;
+    if (lab[p - 1] !== id || lab[p + 1] !== id || lab[p - w] !== id || lab[p + w] !== id) edge.push(x, y);
+  }
+  const lines = [];
+  for (let i = 0; i < 4; i++) {
+    const a = quad[i], b = quad[(i + 1) % 4];
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy); if (len < 20) return null;
+    const ux = dx / len, uy = dy / len; const tol = Math.max(4, len * 0.05);
+    let pts = [];
+    for (let j = 0; j < edge.length; j += 2) {
+      const px = edge[j] - a.x, py = edge[j + 1] - a.y; const t = (px * ux + py * uy) / len, d = Math.abs(px * uy - py * ux);
+      if (t > 0.15 && t < 0.85 && d < tol) pts.push([edge[j], edge[j + 1]]);
+    }
+    let L = null;
+    for (let it = 0; it < 4; it++) {
+      if (pts.length < 12) return null;
+      // total least squares line through the points
+      let mx = 0, my = 0; for (const [x, y] of pts) { mx += x; my += y; } mx /= pts.length; my /= pts.length;
+      let sxx = 0, syy = 0, sxy = 0; for (const [x, y] of pts) { sxx += (x - mx) ** 2; syy += (y - my) ** 2; sxy += (x - mx) * (y - my); }
+      const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy); const nx = -Math.sin(ang), ny = Math.cos(ang);
+      L = { mx, my, nx, ny };
+      const res = pts.map(([x, y]) => Math.abs((x - mx) * nx + (y - my) * ny));
+      const med = [...res].sort((p, q) => p - q)[res.length >> 1];
+      const keep = pts.filter((_, k) => res[k] <= med * 2 + 1);
+      if (keep.length === pts.length) break; pts = keep;
+    }
+    lines.push(L);
+  }
+  const meet = (P, Q) => { // n·(x - m) = 0 for both
+    const c1 = P.nx * P.mx + P.ny * P.my, c2 = Q.nx * Q.mx + Q.ny * Q.my; const det = P.nx * Q.ny - P.ny * Q.nx;
+    if (Math.abs(det) < 1e-6) return null; return { x: (c1 * Q.ny - P.ny * c2) / det, y: (P.nx * c2 - c1 * Q.nx) / det };
+  };
+  const q = [0, 1, 2, 3].map((i) => meet(lines[(i + 3) % 4], lines[i]));
+  if (q.some((p) => !p || p.x < -w * 0.05 || p.y < -h * 0.05 || p.x > w * 1.05 || p.y > h * 1.05)) return null;
+  const a0 = polyArea(quad), a1 = polyArea(q);
+  if (!convexish(q) || a1 < a0 * 0.8 || a1 > a0 * 1.25) return null;
+  return q.map((p) => ({ x: Math.min(w, Math.max(0, p.x)), y: Math.min(h, Math.max(0, p.y)) }));
 }
 export function orderCorners(pts) {
   const cx = pts.reduce((s, p) => s + p.x, 0) / 4, cy = pts.reduce((s, p) => s + p.y, 0) / 4;
@@ -148,6 +224,11 @@ export function orderCorners(pts) {
   // start at the top-left-most corner, clockwise
   let i0 = 0; for (let i = 1; i < 4; i++) if (s[i].x + s[i].y < s[i0].x + s[i0].y) i0 = i;
   return [0, 1, 2, 3].map((i) => s[(i0 + i) % 4]);
+}
+function pointInQuad(x, y, q) {
+  let inside = false;
+  for (let i = 0, j = 3; i < 4; j = i++) { const a = q[i], b = q[j]; if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside; }
+  return inside;
 }
 export function polyArea(p) { let a = 0; for (let i = 0; i < p.length; i++) { const j = (i + 1) % p.length; a += p[i].x * p[j].y - p[j].x * p[i].y; } return Math.abs(a) / 2; }
 function convexish(q) {
@@ -202,8 +283,9 @@ function transform(q, deg, s) {
   return { M, ow: Math.max(1, ow), oh: Math.max(1, oh) };
 }
 // Resample a gray buffer through M (bilinear). Outside the source → white.
-function warpGray(src, M, ow, oh) {
+function warpGray(src, M, ow, oh, mask) {
   const { g, w, h } = src; const out = new Uint8ClampedArray(ow * oh);
+  const mk = mask ? 1 / mask.k : 0;
   const [a, b, c, d, e, f, gg, hh, ii] = M;
   for (let y = 0; y < oh; y++) {
     let X = b * y + c, Y = e * y + f, Z = hh * y + ii;
@@ -211,6 +293,7 @@ function warpGray(src, M, ow, oh) {
     for (let x = 0; x < ow; x++, X += a, Y += d, Z += gg) {
       const sx = X / Z - 0.5, sy = Y / Z - 0.5;
       if (sx < 0 || sy < 0 || sx >= w - 1 || sy >= h - 1) { out[row + x] = 255; continue; }
+      if (mask) { const mx = ((sx + 0.5) * mk) | 0, my = ((sy + 0.5) * mk) | 0; if (mx >= mask.w || my >= mask.h || !mask.m[my * mask.w + mx]) { out[row + x] = 255; continue; } }
       const x0 = sx | 0, y0 = sy | 0, tx = sx - x0, ty = sy - y0, p = y0 * w + x0;
       const top = g[p] + (g[p + 1] - g[p]) * tx, bot = g[p + w] + (g[p + w + 1] - g[p + w]) * tx;
       out[row + x] = top + (bot - top) * ty;
@@ -340,6 +423,13 @@ function removeRules(g, w, h, charH) {
   for (let i = 0; i < kill.length; i++) if (kill[i] === 2) g[i] = 255;
 }
 // grayscale in → black text on white paper out
+// Lighting: each pixel is divided by the paper's own brightness around it (a
+// local background estimate), so a shadow across one corner or a bright patch
+// from a window come out the same even white. That's adaptive (local), not one
+// brightness for the whole page. A hard black/white adaptive threshold
+// (Sauvola) was tried on the test photos and read worse: the reader does better
+// with soft letter edges, so the page stays grey-scale ("Extra crisp" makes it
+// pure black and white for pages where that helps).
 export function clean(src, { charH = TARGET_CHAR, sharpen = true, crisp = false } = {}) {
   const { w, h } = src; let g = src.g;
   const bg = background(g, w, h, Math.max(charH * 1.6, Math.max(w, h) / 180));
@@ -423,24 +513,146 @@ export function letterHeight(gs) {
   return hs[Math.floor(hs.length / 2)];
 }
 
+// ---------- curved paper: straighten the text lines ----------
+// A sheet that isn't lying flat bends the lines of text, which a single
+// perspective correction can't fix. Cut the page into narrow upright strips,
+// find how far each strip's lines sit above or below its neighbour's, and
+// slide each strip so every line runs straight across.
+function rowProfile(g, w, h, x0, x1, r) {
+  const P = new Float32Array(h);
+  for (let y = 0; y < h; y++) { let a = 0; const row = y * w; for (let x = x0; x < x1; x += 2) a += 255 - g[row + x]; P[y] = a; }
+  if (r < 1) return P;
+  const Q = new Float32Array(h); let acc = 0;
+  for (let y = -r; y <= r; y++) acc += P[Math.min(h - 1, Math.max(0, y))];
+  for (let y = 0; y < h; y++) { Q[y] = acc / (2 * r + 1); acc += P[Math.min(h - 1, y + r + 1)] - P[Math.max(0, y - r)]; }
+  return Q;
+}
+function lineSharpness(g, w, h, L) {
+  const P = rowProfile(g, w, h, 0, w, Math.max(1, Math.round(L / 8)));
+  let m = 0; for (let y = 0; y < h; y++) m += P[y]; m /= h;
+  let v = 0; for (let y = 0; y < h; y++) v += (P[y] - m) ** 2;
+  return v / (m * m * h || 1);
+}
+const DEG = 2;
+const poly = (c, u) => { let v = 0, p = 1; for (const k of c) { v += k * p; p *= u; } return v; };
+function fitPoly(ys, ds, ws, deg) {
+  const n = deg + 1; const A = Array.from({ length: n }, () => new Float64Array(n)); const b = new Float64Array(n);
+  for (let i = 0; i < ys.length; i++) {
+    const p = [1]; for (let k = 1; k < n; k++) p.push(p[k - 1] * ys[i]);
+    for (let r = 0; r < n; r++) { b[r] += ws[i] * p[r] * ds[i]; for (let c = 0; c < n; c++) A[r][c] += ws[i] * p[r] * p[c]; }
+  }
+  for (let r = 0; r < n; r++) A[r][r] += 1e-9;
+  return solve(A.map((r) => [...r]), [...b]);
+}
+export function straightenLines(gs, L) {
+  const { g, w, h } = gs;
+  if (!L || w < L * 20 || h < L * 20) return { gs, bent: 0 };
+  const S = Math.max(6, Math.min(24, Math.round(w / (L * 7))));
+  const sw = w / S; const r = Math.max(1, Math.round(L / 6));
+  const prof = []; for (let i = 0; i < S; i++) prof.push(rowProfile(g, w, h, Math.round(i * sw), Math.round((i + 1) * sw), r));
+  const R = Math.max(3, Math.round(L * 0.5)), Hw = Math.round(L * 3), step = Math.round(L * 1.5);
+  const Ys = h; // y is scaled to 0..1 for the fit
+  const Rw = Math.round(L * 1.6);
+  const shiftFn = (s, t) => { // how far strip s's lines sit below strip t's, as a function of y
+    const ys = [], ds = [], ws = [];
+    const A = prof[t], B = prof[s];
+    const wins = [];
+    for (let yc = Hw + Rw; yc < h - Hw - Rw; yc += step) {
+      let ea = 0, eb = 0; for (let y = yc - Hw; y <= yc + Hw; y++) { ea += A[y] * A[y]; eb += B[y] * B[y]; }
+      if (ea < 1 || eb < 1) continue;
+      const sc = new Float32Array(2 * Rw + 1);
+      for (let d = -Rw; d <= Rw; d++) {
+        let c = 0, e2 = 0; for (let y = yc - Hw; y <= yc + Hw; y++) { c += A[y] * B[y + d]; e2 += B[y + d] * B[y + d]; }
+        sc[d + Rw] = c / Math.sqrt(ea * e2 || 1);
+      }
+      wins.push({ yc, sc, ea });
+    }
+    if (wins.length < 6) return null;
+    // the shift the whole strip agrees on (a wrong line match doesn't agree everywhere)
+    const agg = new Float64Array(2 * Rw + 1);
+    for (const wn of wins) for (let i = 0; i < agg.length; i++) agg[i] += wn.sc[i] * Math.sqrt(wn.ea);
+    let p = 0; for (let i = 1; i < agg.length; i++) if (agg[i] > agg[p]) p = i;
+    p -= Rw;
+    for (const { yc, sc, ea } of wins) {
+      let best = -1, bd = 0;
+      for (let d = Math.max(-Rw, p - R); d <= Math.min(Rw, p + R); d++) { const v = sc[d + Rw]; if (v > best) { best = v; bd = d; } }
+      if (best < 0.55 || Math.abs(bd - p) === R || Math.abs(bd) === Rw) continue;
+      const i = bd + Rw; const y0 = sc[i - 1], y1 = sc[i], y2 = sc[i + 1];
+      const sub = (y0 - y2) / (2 * (y0 - 2 * y1 + y2) || 1);
+      let lo = 1; for (let d = Math.max(-Rw, p - R); d <= Math.min(Rw, p + R); d++) lo = Math.min(lo, sc[d + Rw]);
+      ys.push(yc / Ys); ds.push(bd + Math.max(-0.5, Math.min(0.5, sub))); ws.push((best - lo) * Math.sqrt(ea));
+    }
+    if (ys.length < 6) return null;
+    let coef = fitPoly(ys, ds, ws, DEG);
+    for (let it = 0; it < 2; it++) { // drop matches that disagree with the curve, refit
+      const res = ys.map((y, i) => Math.abs(ds[i] - poly(coef, y)));
+      const keep = res.map((e) => e < Math.max(1.5, L * 0.18));
+      if (keep.filter(Boolean).length < 6) break;
+      coef = fitPoly(ys.filter((_, i) => keep[i]), ds.filter((_, i) => keep[i]), ws.filter((_, i) => keep[i]), DEG);
+    }
+    return coef;
+  };
+  // walk out from the middle strip, adding up the shifts
+  const D = Array.from({ length: S }, () => new Float32Array(h));
+  const mid = S >> 1;
+  for (const dir of [-1, 1]) { let last = null; for (let s = mid + dir; s >= 0 && s < S; s += dir) {
+    const t = s - dir; let c = shiftFn(s, t);
+    // neighbouring strips bend alike; a strip that disagrees wildly (little text in it) follows its neighbour
+    if (c && last) { for (const u of [0, 0.25, 0.5, 0.75, 1]) { const a = poly(c, u), b = poly(last, u); if (Math.abs(a - b) > L * 0.45) { c = last; break; } } }
+    if (!c) c = last;
+    last = c;
+    for (let y = 0; y < h; y++) {
+      const yt = y + D[t][y]; const u = yt / Ys;
+      D[s][y] = D[t][y] + (c ? poly(c, u) : 0);
+    }
+  } }
+  let bent = 0; for (const d of D) for (let y = 0; y < h; y += 8) bent = Math.max(bent, Math.abs(d[y]));
+  if (globalThis.__dbgOn) globalThis.__dbg = { S, L, sharp0: lineSharpness(g, w, h, L), D: D.map((d) => [0.1, 0.3, 0.5, 0.7, 0.9].map((f) => Math.round(d[Math.round(f * (h - 1))]))) };
+  if (bent < 1.5 || bent > w * 0.16) return { gs, bent: 0 };
+  const out = new Uint8ClampedArray(w * h);
+  for (let x = 0; x < w; x++) {
+    const f = Math.min(S - 1, Math.max(0, x / sw - 0.5)); const s0 = Math.floor(f), s1 = Math.min(S - 1, s0 + 1), t = f - s0;
+    const d0 = D[s0], d1 = D[s1];
+    for (let y = 0; y < h; y++) {
+      const sy = y + d0[y] * (1 - t) + d1[y] * t;
+      if (sy < 0 || sy >= h - 1) { out[y * w + x] = 255; continue; }
+      const yi = sy | 0, ty = sy - yi; out[y * w + x] = g[yi * w + x] * (1 - ty) + g[(yi + 1) * w + x] * ty;
+    }
+  }
+  const res = { g: out, w, h };
+  // keep it only if the lines really did come out straighter
+  if (globalThis.__dbg) globalThis.__dbg.sharp1 = lineSharpness(out, w, h, L);
+  return lineSharpness(out, w, h, L) > lineSharpness(g, w, h, L) * 1.03 ? { gs: res, bent: Math.round(bent) } : { gs, bent: 0 };
+}
+
 // ---------- the whole thing ----------
 // opts: quad (crop corners in canvas px), turn (extra 0/90/180/270), crisp
 export async function prepareScan(canvas, { quad, turn = 0, crisp = false, auto = true } = {}) {
   const tick = () => new Promise((r) => setTimeout(r, 0));
   const q = quad || fullQuad(canvas);
+  // blank out the table round the sheet, if the sheet we can see matches the crop
+  let mask = quad ? paperMask(canvas) : null;
+  if (mask) {
+    let inside = 0, n = 0; const k = mask.k;
+    const minx = Math.min(...q.map((p) => p.x)) / k, maxx = Math.max(...q.map((p) => p.x)) / k, miny = Math.min(...q.map((p) => p.y)) / k, maxy = Math.max(...q.map((p) => p.y)) / k;
+    for (let y = Math.max(0, miny | 0); y < Math.min(mask.h, maxy); y += 2) for (let x = Math.max(0, minx | 0); x < Math.min(mask.w, maxx); x += 2) {
+      if (!pointInQuad(x * k, y * k, q)) continue; n++; if (mask.m[y * mask.w + x]) inside++;
+    }
+    if (!n || inside / n < 0.8) mask = null;
+  }
   const src = grayData(canvas);
   await tick();
   // 1. quick low-res look: which way are the lines, how tilted, how big is the type
   const { w: W, h: H } = quadSize(q);
   const aScale = Math.min(1, 1600 / Math.max(W, H));
   let t0 = transform(q, turn, aScale);
-  let look = clean(warpGray(src, t0.M, t0.ow, t0.oh), { charH: 10, sharpen: false });
+  let look = clean(warpGray(src, t0.M, t0.ow, t0.oh, mask), { charH: 10, sharpen: false });
   let angle = 0, sideways = false;
   if (auto) ({ angle, sideways } = textAngle(look));
   const rot = turn + angle; // degrees clockwise to turn the text upright-ish
   await tick();
   let t1 = transform(q, rot, aScale);
-  look = clean(warpGray(src, t1.M, t1.ow, t1.oh), { charH: 10, sharpen: false });
+  look = clean(warpGray(src, t1.M, t1.ow, t1.oh, mask), { charH: 10, sharpen: false });
   const ch = letterHeight(look);
   await tick();
   // 2. scale so letters come out ~300 DPI size, within the memory budget
@@ -449,9 +661,14 @@ export async function prepareScan(canvas, { quad, turn = 0, crisp = false, auto 
   if (W * H * s * s > MAX_PIXELS) s = Math.sqrt(MAX_PIXELS / (W * H));
   // 3. the single high-quality resample, then clean up
   const t2 = transform(q, rot, s);
-  const out = clean(warpGray(src, t2.M, t2.ow, t2.oh), { charH: ch ? (ch * s) / aScale : TARGET_CHAR, crisp });
+  const charH = ch ? (ch * s) / aScale : TARGET_CHAR;
+  let out = clean(warpGray(src, t2.M, t2.ow, t2.oh, mask), { charH, crisp });
+  await tick();
+  const st = straightenLines(out, charH); out = st.gs;
+  await tick();
+  const marks = findMarks(out, charH);
   return {
-    canvas: grayCanvas(out),
-    info: { angle: Math.round((angle - (sideways ? 90 : 0)) * 10) / 10, sideways, turn, rot, scale: +s.toFixed(2), letter: ch ? Math.round((ch * s) / aScale) : null, size: `${out.w}×${out.h}` },
+    canvas: grayCanvas(out), marks, masked: !!mask,
+    info: { bent: st.bent, angle: Math.round((angle - (sideways ? 90 : 0)) * 10) / 10, sideways, turn, rot, scale: +s.toFixed(2), letter: ch ? Math.round((ch * s) / aScale) : null, size: `${out.w}×${out.h}` },
   };
 }
