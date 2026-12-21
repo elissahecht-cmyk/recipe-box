@@ -865,3 +865,32 @@ main.desk { min-height: 100vh; display: grid; grid-template-columns: 320px 340px
 .cam-tips small { opacity: .7; }
 .cam-top .cam-native + .cam-native { margin-left: 8px; }
 @media print { .as-printed { display: none; } }
+
+/* ---------- cuisines ---------- */
+.cuisine-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+.cuisine-chip { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 18px; background: var(--card); border: 1.5px solid var(--line); font-weight: 700; font-size: 14px; color: var(--ink); text-decoration: none; }
+.cuisine-chip .n { color: var(--ink-3); font-weight: 600; }
+.cuisine-chip.todo { border-style: dashed; color: var(--ink-2); font-weight: 600; }
+.cuisine-hero { --c: #8A5CC4; }
+.chips.cuisine-filter { margin-top: -6px; align-items: center; }
+.chips-label { flex: none; color: var(--ink-3); display: grid; place-items: center; }
+.chip.small { height: 32px; padding: 0 12px; font-size: 13px; }
+.cuisine-filter .chip.on { --c: #8A5CC4; }
+.cuisine-pick .cpick.guess { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 30%, transparent); }
+.cuisine-pick .cpick.guess::after { content: '?'; opacity: .8; }
+.field .suggested { color: #8A5CC4; font-weight: 700; }
+.cuisine-hint { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 8px; padding: 6px 12px; border-radius: 16px; background: color-mix(in srgb, #8A5CC4 12%, var(--card)); color: #7247A8; font-weight: 700; font-size: 13.5px; }
+.crumb-cuisine { display: inline-flex; align-items: center; gap: 4px; }
+.tag-list { list-style: none; margin: 0; padding: 0; }
+.tag-list li { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.tag-list li.on { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.tag-list .grow { flex: 1; min-width: 0; }
+.tl-title { display: block; font-weight: 700; color: var(--ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-list small { font-size: 12.5px; font-weight: 600; }
+.tl-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.guess-btn { background: color-mix(in srgb, #8A5CC4 14%, var(--card)); color: #7247A8; border: 1.5px solid color-mix(in srgb, #8A5CC4 35%, transparent); white-space: nowrap; }
+.tl-select { max-width: 96px; height: 32px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink-2); font: inherit; font-size: 13px; padding: 0 6px; }
+.bulk-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--tabbar-h) + var(--safe-b) + 10px); width: min(560px, calc(100% - 24px)); display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 18px; background: var(--card); box-shadow: 0 10px 30px rgba(0,0,0,.18); border: 1px solid var(--line); z-index: 46; }
+.bulk-bar b { flex: none; font-size: 14px; }
+.bulk-bar select { flex: 1; min-width: 0; height: 36px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; padding: 0 8px; }
+.toolbar .text-btn { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }

@@ -3,7 +3,7 @@
 //   images   – photo blobs (hero images, original scans)
 //   meta     – categories, settings
 import { useEffect, useReducer } from '../vendor/preact-htm.js';
-import { DEFAULT_CATEGORIES, SAMPLE_RECIPES, CATEGORY_VERSION, slug } from './defaults.js';
+import { DEFAULT_CATEGORIES, DEFAULT_CUISINES, NO_CUISINE, SAMPLE_RECIPES, CATEGORY_VERSION, slug } from './defaults.js';
 
 const DB_NAME = 'recipe-box';
 let dbp;
@@ -48,6 +48,7 @@ export const state = {
   ready: false,
   recipes: [],
   categories: [],
+  cuisines: [],
   settings: { theme: 'auto', paper: 'letter', samplesLoaded: false, lastBackup: null, dismissedSampleBanner: false },
   selecting: false,
   selection: new Set(),
@@ -89,7 +90,10 @@ export function uid(prefix = 'r') {
 }
 
 export async function init() {
-  const [recipes, cats, settings, opens, history] = await Promise.all([idb.all('recipes'), idb.get('meta', 'categories'), idb.get('meta', 'settings'), idb.get('meta', 'opens'), idb.get('meta', 'history')]);
+  const [recipes, cats, settings, opens, history, cuis] = await Promise.all([idb.all('recipes'), idb.get('meta', 'categories'), idb.get('meta', 'settings'), idb.get('meta', 'opens'), idb.get('meta', 'history'), idb.get('meta', 'cuisines')]);
+  // cuisines start from the built-in list; a synced or edited list replaces it (its _mtime is newer than 0)
+  state.cuisines = cuis?.value || DEFAULT_CUISINES;
+  state.cuisinesMtime = cuis?._mtime || 0;
   let categories = cats?.value;
   state.categoriesMtime = cats?._mtime || 0;
   // open counts used to live on each recipe; now each device keeps its own tally
@@ -355,6 +359,42 @@ export function lastWeek() {
   const cur = weekKey();
   const k = Object.keys(state.history || {}).filter((x) => x < cur).sort().pop();
   return k ? { key: k, ...state.history[k] } : null;
+}
+
+// ---------- cuisines ----------
+export async function saveCuisines(cuisines, { fromSync = false, mtime } = {}) {
+  state.cuisinesMtime = mtime || Date.now();
+  await idb.put('meta', { key: 'cuisines', value: cuisines, _mtime: state.cuisinesMtime });
+  setState({ cuisines });
+  if (!fromSync) syncHooks.meta?.('cuisines');
+}
+export const getCuisine = (id) => state.cuisines.find((c) => c.id === id) || null;
+export async function addCuisine(name) {
+  const n = String(name).trim(); if (!n) return null;
+  const have = state.cuisines.find((c) => c.name.toLowerCase() === n.toLowerCase());
+  if (have) return have.id;
+  let id = slugCuisine(n); while (id === NO_CUISINE || state.cuisines.some((c) => c.id === id)) id += '-2';
+  await saveCuisines([...state.cuisines, { id, name: n }]);
+  return id;
+}
+const slugCuisine = (s) => String(s).toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cuisine';
+// Give several recipes the same cuisine (null clears it). Each recipe is saved, so it syncs.
+export async function setCuisine(ids, cuisine) {
+  const want = new Set(ids);
+  const now = new Date().toISOString();
+  const changed = [];
+  for (const r of state.recipes) {
+    if (!want.has(r.id) || (r.cuisine || null) === (cuisine || null)) continue;
+    const rec = { ...r, cuisine: cuisine || null, updated_at: now };
+    delete rec.cuisine_suggestion;
+    await putRecipe(rec);
+    changed.push(rec);
+  }
+  if (changed.length) {
+    const byId = new Map(changed.map((r) => [r.id, r]));
+    setState({ recipes: state.recipes.map((r) => byId.get(r.id) || r) });
+  }
+  return changed.length;
 }
 
 // ---------- categories & settings ----------

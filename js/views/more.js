@@ -42,6 +42,7 @@ export function More() {
     <div class="menu-label">Organize</div>
     <ul class="menu">
       <${Item} icon="grid" c="#5FA05C" title="Categories & subcategories" sub=${`${s.categories.length} categories`} href="#/more/categories" />
+      <${Item} icon="globe" c="#8A5CC4" title="Cuisines" sub=${`${s.cuisines.length} cuisines · ${s.recipes.filter((r) => !r.cuisine).length} recipes untagged`} href="#/more/cuisines" />
     </ul>
 
     <div class="menu-label">Your data</div>
@@ -98,6 +99,10 @@ export function ExportPresets() {
         </li>`;
       })}
     </ul>
+    ${s.cuisines.some((c) => s.recipes.some((r) => r.cuisine === c.id)) && html`<div class="menu-label">A cuisine</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;padding:0 4px 18px">
+      ${s.cuisines.map((c) => { const l = s.recipes.filter((r) => r.cuisine === c.id); return l.length ? html`<button class="chip" onClick=${() => exp(l, c.name, 'Recipes')}>${c.name} · ${l.length}</button>` : null; })}
+    </div>`}
   </main>`;
 }
 

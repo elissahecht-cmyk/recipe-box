@@ -7,6 +7,9 @@ import { prettyAmount, formatMinutes, domainOf } from './format.js';
 import { fileToJpeg } from './image.js';
 
 let libP;
+// Load the PDF tools and fonts ahead of time (the app does this when it's idle),
+// so the first Print doesn't wait for them.
+export function warmPdf() { return libs().catch(() => {}); }
 async function libs() {
   if (!libP) {
     libP = (async () => {
@@ -57,30 +60,65 @@ function wrap(text, font, size, width) {
   return out;
 }
 
-async function heroJpeg(ref) {
-  try {
-    let blob = null;
-    if (isLocalImage(ref)) blob = await getImageBlob(ref);
-    else if (ref) { const r = await fetch(ref, { mode: 'cors' }); if (r.ok) blob = await r.blob(); }
-    if (!blob) return null;
-    const jpg = await fileToJpeg(blob, 1100, 0.8);
-    return new Uint8Array(await jpg.arrayBuffer());
-  } catch { return null; }
+// Photos are shrunk for print (a 2-inch-wide photo needs ~600 px, not 1400) and the
+// shrunk copy is kept, so printing the same recipe again doesn't redo the work.
+const heroCache = new Map();
+function heroJpeg(ref) {
+  if (!heroCache.has(ref)) {
+    heroCache.set(ref, (async () => {
+      try {
+        let blob = null;
+        if (isLocalImage(ref)) blob = await getImageBlob(ref);
+        else if (ref) {
+          // a photo still on its website: don't let a slow site hold up printing
+          const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 3000);
+          try { const r = await fetch(ref, { mode: 'cors', signal: ctl.signal }); if (r.ok) blob = await r.blob(); } finally { clearTimeout(t); }
+        }
+        if (!blob) return null;
+        const jpg = await fileToJpeg(blob, 640, 0.74);
+        return new Uint8Array(await jpg.arrayBuffer());
+      } catch { heroCache.delete(ref); return null; }
+    })());
+    if (heroCache.size > 60) heroCache.delete(heroCache.keys().next().value);
+  }
+  return heroCache.get(ref);
 }
+
+// Measuring text is the slow part of laying out a page (every word, every line).
+// Widths are summed from a per-letter table instead: within about 1% (kerning
+// is left out), so lines are allowed 1% less room to be safe.
+function fastWidths(font) {
+  const orig = font.widthOfTextAtSize.bind(font);
+  const table = new Map();
+  font.widthOfTextAtSize = (text, size) => {
+    let w = 0;
+    for (const ch of String(text)) {
+      let c = table.get(ch);
+      if (c === undefined) { c = orig(ch, 1000) / 1000; table.set(ch, c); }
+      w += c;
+    }
+    return w * size * 1.01;
+  };
+  return font;
+}
+const breathe = () => new Promise((r) => setTimeout(r, 0)); // let the screen update between recipes
 
 // ---------------------------------------------------------------------------
 // plain: just the recipes, each starting on a fresh page (for printing) — no cover, contents or dividers
-export async function makePdf({ recipes, categories, title = 'My Recipes', subtitle = '', includePhotos = true, paper = 'letter', dividers = true, plain = false, onProgress }) {
+export async function makePdf({ recipes, categories, title = 'My Recipes', subtitle = '', includePhotos = true, paper = 'letter', dividers = true, plain = false, onProgress, signal }) {
+  const stop = () => { if (signal?.aborted) throw Object.assign(new Error('Stopped'), { name: 'AbortError' }); };
+  onProgress?.('Loading the print tools…', 0.02);
   const { lib, fontBytes } = await libs();
+  stop();
   const { PDFDocument, rgb, LineCapStyle } = lib;
   const doc = await PDFDocument.create();
   doc.registerFontkit(window.fontkit);
   const F = {
-    display: await doc.embedFont(fontBytes.display, { subset: true }),
-    displayIt: await doc.embedFont(fontBytes.displayIt, { subset: true }),
-    body: await doc.embedFont(fontBytes.body, { subset: true }),
-    bodyIt: await doc.embedFont(fontBytes.bodyIt, { subset: true }),
-    bold: await doc.embedFont(fontBytes.bodyBold, { subset: true }),
+    display: fastWidths(await doc.embedFont(fontBytes.display, { subset: true })),
+    displayIt: fastWidths(await doc.embedFont(fontBytes.displayIt, { subset: true })),
+    body: fastWidths(await doc.embedFont(fontBytes.body, { subset: true })),
+    bodyIt: fastWidths(await doc.embedFont(fontBytes.bodyIt, { subset: true })),
+    bold: fastWidths(await doc.embedFont(fontBytes.bodyBold, { subset: true })),
   };
   const [PW, PH] = PAPER[paper] || PAPER.letter;
   const M = { l: 62, r: 62, t: 64, b: 66 };
@@ -92,15 +130,15 @@ export async function makePdf({ recipes, categories, title = 'My Recipes', subti
 
   // Embed photos up front
   const heroes = {};
-  if (includePhotos) {
-    for (let i = 0; i < recipes.length; i++) {
-      const r = recipes[i];
-      onProgress?.(`Preparing photos… ${i + 1}/${recipes.length}`, (i / recipes.length) * 0.4);
-      if (!r.hero_image) continue;
-      const bytes = await heroJpeg(r.hero_image);
-      if (bytes) { try { heroes[r.id] = await doc.embedJpg(bytes); } catch {} }
-    }
+  const withPhoto = includePhotos ? recipes.filter((r) => r.hero_image) : [];
+  for (let i = 0; i < withPhoto.length; i++) {
+    const r = withPhoto[i];
+    stop();
+    onProgress?.(`Shrinking photo ${i + 1} of ${withPhoto.length} for print…`, 0.05 + (i / withPhoto.length) * 0.3);
+    const bytes = await heroJpeg(r.hero_image);
+    if (bytes) { try { heroes[r.id] = await doc.embedJpg(bytes); } catch {} }
   }
+  const base = withPhoto.length ? 0.35 : 0.05;
 
   // ---- drawing helpers working on "ops" so we can measure before drawing ----
   const tracked = (page, text, x, y, size, font, color, track = 1.4) => {
@@ -260,8 +298,11 @@ export async function makePdf({ recipes, categories, title = 'My Recipes', subti
 
   // ---- single recipe: shrink to fit one page if we can ----
   if (single || plain) {
-    recipes.forEach((r, n) => {
-      onProgress?.(`Typesetting ${n + 1} of ${recipes.length}…`, 0.4 + (n / recipes.length) * 0.55);
+    for (let n = 0; n < recipes.length; n++) {
+      const r = recipes[n];
+      stop();
+      onProgress?.(recipes.length > 1 ? `Laying out recipe ${n + 1} of ${recipes.length}…` : 'Laying out the page…', base + (n / recipes.length) * (0.92 - base));
+      if (n) await breathe();
       let lay = layoutRecipe(r, 1);
       for (let k = 0.96; lay.pages.length > 1 && k >= 0.8; k -= 0.04) lay = layoutRecipe(r, k);
       lay.pages.forEach((ops, i) => {
@@ -269,15 +310,21 @@ export async function makePdf({ recipes, categories, title = 'My Recipes', subti
         ops.forEach((fn) => fn(p));
         footer(p, lay.source, lay.pages.length > 1 ? `${i + 1} / ${lay.pages.length}` : null);
       });
-    });
+    }
     doc.setTitle(clean(single ? recipes[0].title : title));
   } else {
     // ---- cookbook ----
-    onProgress?.('Laying out pages…', 0.5);
+    onProgress?.('Laying out pages…', base);
     const groups = categories.map((c) => ({ c, items: recipes.filter((r) => r.category === c.id) })).filter((g) => g.items.length);
     const orphans = recipes.filter((r) => !catById[r.category]);
     if (orphans.length) groups.push({ c: catFor(orphans[0]), items: orphans });
-    const layouts = new Map(recipes.map((r) => [r.id, layoutRecipe(r, 1)]));
+    const layouts = new Map();
+    for (let n = 0; n < recipes.length; n++) {
+      stop();
+      if (n % 4 === 0) { onProgress?.(`Measuring recipe ${n + 1} of ${recipes.length}…`, base + (n / recipes.length) * 0.25); await breathe(); }
+      layouts.set(recipes[n].id, layoutRecipe(recipes[n], 1));
+    }
+    const base2 = base + 0.25;
 
     // contents pages needed
     const tocLineH = 18, tocGroupH = 34, tocStart = PH - M.t - 70, tocBottom = M.b + 10;
@@ -359,7 +406,9 @@ export async function makePdf({ recipes, categories, title = 'My Recipes', subti
         footer(p, title, dividerPage.get(g.c.id));
       }
       for (const r of g.items) {
-        onProgress?.(`Typesetting ${++done} of ${recipes.length}…`, 0.5 + (done / recipes.length) * 0.45);
+        stop();
+        onProgress?.(`Laying out recipe ${++done} of ${recipes.length}…`, base2 + (done / recipes.length) * (0.92 - base2));
+        if (done % 2 === 0) await breathe();
         const lay = layouts.get(r.id);
         const first = startPage.get(r.id);
         lay.pages.forEach((ops, i) => {
@@ -374,7 +423,8 @@ export async function makePdf({ recipes, categories, title = 'My Recipes', subti
   }
   doc.setCreator('Recipe Box');
   doc.setProducer('Recipe Box (on-device)');
-  onProgress?.('Finishing…', 0.97);
-  const bytes = await doc.save();
+  onProgress?.('Finishing the PDF…', 0.94);
+  await breathe();
+  const bytes = await doc.save({ objectsPerTick: 25 });
   return new Blob([bytes], { type: 'application/pdf' });
 }

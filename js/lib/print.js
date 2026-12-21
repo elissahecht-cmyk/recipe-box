@@ -4,7 +4,8 @@
 // share sheet isn't available) the browser's own print dialog is used, with a
 // clean print-only copy of the recipes.
 import { state } from '../store.js';
-import { makePdf } from './pdfexport.js';
+import { makePdf, warmPdf } from './pdfexport.js';
+export { warmPdf };
 import { prettyAmount, formatMinutes } from './format.js';
 
 const cache = new Map(); // key -> { promise, file, error }
@@ -18,15 +19,21 @@ const canShareFiles = () => {
 export const printsViaShare = () => isPhone() && canShareFiles();
 
 // Start making the PDF (once per version of these recipes).
+// Quick printing leaves photos out: it's what makes it fast, and saves ink.
+// (Make a cookbook / PDF options can still include them.)
+// entry: { promise, file, error, progress: {label, p}, listen(fn), stop() }
 export function preparePrint(recipes) {
   if (!recipes.length || !printsViaShare()) return null;
   const key = keyOf(recipes);
   let entry = cache.get(key);
   if (!entry) {
-    entry = {};
+    const subs = new Set();
+    const ctl = new AbortController();
+    entry = { progress: { label: 'Getting ready…', p: 0 }, listen: (fn) => { subs.add(fn); return () => subs.delete(fn); }, stop: () => ctl.abort() };
     const title = recipes.length === 1 ? recipes[0].title : `${recipes.length} recipes`;
-    entry.promise = makePdf({ recipes, categories: state.categories, title, includePhotos: true, dividers: false, plain: true, paper: state.settings.paper })
-      .then((blob) => (entry.file = new File([blob], slugify(title) + '.pdf', { type: 'application/pdf' })))
+    entry.promise = makePdf({ recipes, categories: state.categories, title, includePhotos: false, dividers: false, plain: true, paper: state.settings.paper, signal: ctl.signal,
+      onProgress: (label, p) => { entry.progress = { label, p }; subs.forEach((f) => f(entry.progress)); } })
+      .then((blob) => { entry.file = new File([blob], slugify(title) + '.pdf', { type: 'application/pdf' }); entry.progress = { label: 'Ready', p: 1 }; subs.forEach((f) => f(entry.progress)); return entry.file; })
       .catch((e) => { entry.error = e; cache.delete(key); throw e; });
     cache.set(key, entry);
     if (cache.size > 6) cache.delete(cache.keys().next().value);
@@ -35,12 +42,18 @@ export function preparePrint(recipes) {
 }
 export function readyFile(recipes) { return cache.get(keyOf(recipes))?.file || null; }
 
-// Call straight from the tap. Returns 'shared' | 'cancelled' | 'printed' | 'waiting'.
-// 'waiting' means the PDF wasn't ready: the caller shows a second "tap to print".
+// Call straight from the tap. Returns 'shared' | 'cancelled' | 'printed' | 'waiting' | 'retry'.
+// If the PDF is ready within about a second, the share sheet opens straight away
+// (Safari only allows that shortly after a tap). Otherwise 'waiting': the caller
+// shows progress and a "Print or save" button.
 export async function printRecipes(recipes) {
   if (!printsViaShare()) { printHtml(recipes); return 'printed'; }
-  const file = readyFile(recipes);
-  if (!file) { preparePrint(recipes); return 'waiting'; }
+  let file = readyFile(recipes);
+  if (!file) {
+    const entry = preparePrint(recipes);
+    file = await Promise.race([entry.promise.catch(() => null), new Promise((r) => setTimeout(() => r(null), 900))]);
+    if (!file) return 'waiting';
+  }
   return shareFile(file);
 }
 export async function shareFile(file) {

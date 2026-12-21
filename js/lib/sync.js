@@ -14,7 +14,7 @@
 // Photos are uploaded once each, compressed, and only when a saved recipe uses them.
 import {
   state, setState, rawDB, syncHooks, getRecipe, recipeMtime, putRecipeFromSync, dropRecipeFromSync,
-  putImageFromSync, getImageBlob, isLocalImage, saveCategories, saveHistory, setOtherOpens, imageWaiters,
+  putImageFromSync, getImageBlob, isLocalImage, saveCategories, saveCuisines, saveHistory, setOtherOpens, imageWaiters,
   uid, toast, checkWeekReset,
 } from '../store.js';
 import { fileToJpeg } from './image.js';
@@ -215,7 +215,11 @@ function listen() {
     checkWeekReset().then(weekNote);
   }, (e) => fail(e)));
   unsubs.push(fb.onSnapshot(col('meta'), async (snap) => {
-    for (const d of snap.docs) if (!d.metadata.hasPendingWrites && d.id === 'categories') await applyCategories(d.data());
+    for (const d of snap.docs) {
+      if (d.metadata.hasPendingWrites) continue;
+      if (d.id === 'categories') await applyCategories(d.data());
+      if (d.id === 'cuisines') await applyCuisines(d.data());
+    }
   }, (e) => fail(e)));
   unsubs.push(fb.onSnapshot(col('opens'), async (snap) => {
     const other = {};
@@ -278,6 +282,12 @@ async function applyCategories(d) {
   if (!d?.value) return;
   if ((d._mtime || 0) > (state.categoriesMtime || 0)) await saveCategories(d.value, { fromSync: true, mtime: d._mtime });
   else if ((state.categoriesMtime || 0) > (d._mtime || 0)) { box.meta.categories = 1; changed(); }
+}
+
+async function applyCuisines(d) {
+  if (!d?.value) return;
+  if ((d._mtime || 0) > (state.cuisinesMtime || 0)) await saveCuisines(d.value, { fromSync: true, mtime: d._mtime });
+  else if ((state.cuisinesMtime || 0) > (d._mtime || 0)) { box.meta.cuisines = 1; changed(); }
 }
 
 // ---------- photos ----------
@@ -367,6 +377,11 @@ async function flush() {
           if (e.code !== 'permission-denied') throw e;
           const snap = await fb.getDoc(ref('meta', 'categories')); if (snap.exists()) await applyCategories(snap.data());
         }
+      } else if (k === 'cuisines') {
+        try { await withTimeout(fb.setDoc(ref('meta', 'cuisines'), { value: state.cuisines, _mtime: state.cuisinesMtime || 1 })); } catch (e) {
+          if (e.code !== 'permission-denied') throw e;
+          const snap = await fb.getDoc(ref('meta', 'cuisines')); if (snap.exists()) await applyCuisines(snap.data());
+        }
       } else if (k === 'opens') {
         await withTimeout(fb.setDoc(ref('opens', deviceId), { counts: state.opens, _mtime: Date.now() }));
       } else if (k.startsWith('history:')) {
@@ -406,6 +421,9 @@ async function firstSync() {
   const cats = await fb.getDoc(ref('meta', 'categories'));
   if (cats.exists() && (joining && !state.categoriesMtime || (cats.data()._mtime || 0) > (state.categoriesMtime || 0))) await saveCategories(cats.data().value, { fromSync: true, mtime: cats.data()._mtime });
   else box.meta.categories = 1;
+  const cuis = await fb.getDoc(ref('meta', 'cuisines'));
+  if (cuis.exists() && (joining && !state.cuisinesMtime || (cuis.data()._mtime || 0) > (state.cuisinesMtime || 0))) await saveCuisines(cuis.data().value, { fromSync: true, mtime: cuis.data()._mtime });
+  else box.meta.cuisines = 1;
   // anything here that's new or newer goes up
   for (const r of state.recipes) {
     const rv = remoteM.get(r.id);

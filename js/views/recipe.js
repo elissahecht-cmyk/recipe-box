@@ -1,6 +1,6 @@
 import { html, useState, useEffect, useRef } from '../../vendor/preact-htm.js';
 import { Icon } from '../icons.js';
-import { state, setState, getRecipe, deleteRecipe, saveRecipe, toast, imageURL, uid, recordOpen } from '../store.js';
+import { state, setState, getRecipe, deleteRecipe, saveRecipe, toast, imageURL, uid, recordOpen, getCuisine } from '../store.js';
 import { TopBar, Thumb, HeartButton, Sheet, Empty, confirmDialog, catOf, subName, Img, goBack } from '../ui.js';
 import { prettyAmount, scaleAmount, formatMinutes, servingsNumber, domainOf } from '../lib/format.js';
 import { go } from '../router.js';
@@ -54,7 +54,7 @@ export function RecipeView({ id }) {
     <div class="detail">
       <div class="crumbs" style=${`color:${cat.color}`}>
         <a href=${'#/c/' + cat.id}><${Icon} name=${cat.icon} size=${15} /></a>
-        <a href=${'#/c/' + cat.id}>${cat.name}</a>${sub && html`<span>·</span><a href=${`#/c/${cat.id}/${r.subcategory}`}>${sub}</a>`}
+        <a href=${'#/c/' + cat.id}>${cat.name}</a>${sub && html`<span>·</span><a href=${`#/c/${cat.id}/${r.subcategory}`}>${sub}</a>`}${getCuisine(r.cuisine) && html`<span>·</span><a class="crumb-cuisine" href=${'#/cu/' + r.cuisine}><${Icon} name="globe" size=${14} /> ${getCuisine(r.cuisine).name}</a>`}
       </div>
       <h1>${r.title}</h1>
       ${r.author && html`<p class="byline">By ${r.author}</p>`}

@@ -20,6 +20,7 @@ import { ClaudeSettings } from './views/claudeSettings.js';
 import { claudeReady } from './lib/claude.js';
 import { More, CategoriesManager, BackupView, ExportPresets, AboutView, SelectionView } from './views/more.js';
 import { ExportSheet } from './views/exportSheet.js';
+import { CuisineView, CuisineManager, CuisineTagger } from './views/cuisines.js';
 import { PrintButton } from './views/printButton.js';
 import { stopSelecting, openExport } from './actions.js';
 
@@ -126,7 +127,8 @@ function Screen({ route }) {
   const [a, b, c] = route.parts;
   if (!a) return html`<${Home} />`;
   switch (a) {
-    case 'c': return html`<${CategoryView} id=${b} sub=${c} key=${b} />`;
+    case 'c': return html`<${CategoryView} id=${b} sub=${c} cu=${route.query.get('cu')} key=${b} />`;
+    case 'cu': return html`<${CuisineView} id=${b} cat=${route.query.get('cat')} key=${b} />`;
     case 'r': return c === 'cook' ? html`<${CookMode} id=${b} factor=${+route.query.get('x') || 1} />` : html`<${RecipeView} id=${b} key=${b} />`;
     case 'edit': return html`<${EditorRoute} id=${b} />`;
     case 'new': return html`<${EditorRoute} isNew defaults=${{ category: route.query.get('cat') || '', subcategory: route.query.get('sub') || null }} />`;
@@ -138,6 +140,7 @@ function Screen({ route }) {
     case 'week': return html`<${WeekView} />`;
     case 'add': return b === 'url' ? html`<${UrlImport} />` : b === 'sort' ? html`<${LineSorter} />` : b === 'camera' ? html`<${CameraView} />` : b === 'queue' ? html`<${QueueView} />` : html`<${PhotoImport} />`;
     case 'more':
+      if (b === 'cuisines') return c === 'tag' ? html`<${CuisineTagger} />` : html`<${CuisineManager} />`;
       if (b === 'categories') return html`<${CategoriesManager} />`;
       if (b === 'backup') return html`<${BackupView} />`;
       if (b === 'export') return html`<${ExportPresets} />`;
@@ -185,6 +188,9 @@ function App() {
 
 applyTheme('auto');
 render(html`<${App} />`, document.getElementById('app'));
+
+// Load the print tools while the app is idle, so the first Print is quick.
+setTimeout(() => import('./lib/print.js').then((m) => { if (m.printsViaShare()) m.warmPdf(); }), 2500);
 // This Week's Recipes resets on Saturdays. There's no timer: the app checks
 // whenever it opens or comes back to the front.
 function weekCheck() { checkWeekReset().then(showWeekNote).catch((e) => console.warn(e)); }

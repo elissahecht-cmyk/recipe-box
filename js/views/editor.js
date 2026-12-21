@@ -1,6 +1,8 @@
 import { html, useState, useEffect, useMemo, useRef } from '../../vendor/preact-htm.js';
 import { Icon } from '../icons.js';
-import { state, getRecipe, saveRecipe, saveImage, deleteRecipe, toast, discardImages, addSubcategory, useStore } from '../store.js';
+import { state, getRecipe, saveRecipe, saveImage, deleteRecipe, toast, discardImages, addSubcategory, useStore, getCuisine } from '../store.js';
+import { guessCuisine } from '../lib/cuisine.js';
+import { CuisinePicker } from './cuisines.js';
 import { TopBar, Img, Empty, confirmDialog, goBack } from '../ui.js';
 import { parseIngredient, ingredientToLine, parseDuration, prettyAmount, guessCategory, guessSubcategory } from '../lib/format.js';
 import { stepsFromText, stepsToText, joinWrappedLines, cleanIngredientText, cleanOcrLine } from '../lib/textparse.js';
@@ -38,6 +40,13 @@ export function Editor({ initial, review, embedded = false, onDone, onCancel, sa
     if (!r.category) {
       r.category = guessCategory(r, s.categories) || s.categories[0]?.id || '';
       if (!r.subcategory) r.subcategory = guessSubcategory(r, s.categories.find((c) => c.id === r.category));
+    }
+    // A cuisine guess is only ever a visible suggestion: pre-picked (and labelled) for a new or imported
+    // recipe, offered as a one-tap hint when editing an old one. Nothing is guessed when it's unclear.
+    if (!r.cuisine) {
+      const g = (getCuisine(r.cuisine_suggestion) && r.cuisine_suggestion) || guessCuisine(r, s.cuisines);
+      if (g && (review || !initial?.id)) { r.cuisine = g; r._cuisineSuggested = true; }
+      else if (g) r._cuisineHint = g;
     }
     return r;
   }, []);
@@ -105,7 +114,8 @@ export function Editor({ initial, review, embedded = false, onDone, onCancel, sa
         cook_time: parseDuration(r.cook_time),
       };
       const queueId = rec._queueId;
-      delete rec._check; delete rec._key; delete rec._suggestedTags; delete rec._keywords; delete rec._scan; delete rec._pages; delete rec._sort; delete rec._queueId;
+      delete rec._check; delete rec._key; delete rec._suggestedTags; delete rec._keywords; delete rec._scan; delete rec._pages; delete rec._sort; delete rec._queueId; delete rec._cuisineSuggested; delete rec._cuisineHint;
+      if (rec.cuisine) delete rec.cuisine_suggestion; else rec.cuisine = null;
       const saved = await saveRecipe(rec);
       dirty.current = false;
       if (queueId) await markSaved(queueId, saved);
@@ -188,6 +198,8 @@ export function Editor({ initial, review, embedded = false, onDone, onCancel, sa
         <button type="button" class="cpick small add" onClick=${newSub}><${Icon} name="plus" size=${14} /> New subcategory</button>
       </div>
     </div>
+
+    <${CuisinePicker} value=${r.cuisine} suggested=${!!r._cuisineSuggested} hint=${r.cuisine ? null : r._cuisineHint} onChange=${(v) => set({ cuisine: v, _cuisineSuggested: false })} />
 
     <div class="field"><span class="label">Tags</span>
       <div class="tag-input">

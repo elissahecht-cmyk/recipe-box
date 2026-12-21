@@ -127,10 +127,13 @@ The **Recipe Grabber** bookmark (More → Recipe Grabber) still works too.
 
 - **Categories:** start with Soups, Salads, Mains, Sides, Breads, Breakfast, Desserts, Drinks, and Sauces & Dressings. Mains includes **Beans** and **Tofu**. (Bean Dishes used to be its own category. On updating, its recipes moved to Mains › Beans automatically, with their old subcategory kept as a tag.) Change categories in **More → Categories**: add, rename, recolor, re-icon, reorder or delete.
 - **Subcategories:** tap **Edit** next to the chips on any category page to add, rename, reorder or delete them. Deleting one asks where its recipes should go. You can also make a new subcategory while saving a recipe.
+- **Cuisines** (Italian, Mexican, Thai, Indian, Greek, Japanese, Chinese, French, Middle Eastern, American, Korean, Vietnamese, Spanish, Moroccan) are separate from categories, so a recipe can be **Soups** and **Mexican**. Tap a cuisine on Home to see everything from it, with favorites first; the chips at the top narrow it to one category (only the Mexican soups). A category page has cuisine chips too (only the Italian mains). Add, rename, reorder or delete cuisines in **More → Cuisines**. A recipe with no cuisine is fine.
+- **Cuisine suggestions:** when you import a recipe, the app guesses a cuisine from the title and ingredients, but only when it's clear (pozole → Mexican; lentil soup → no guess). On the review screen the guess is pre-picked and labelled **Suggested**; tap another cuisine or **None** to change it. Recipes saved without review keep the guess only as a suggestion. It's never set until you tap.
+- **Tag many at once:** **More → Cuisines → Tag recipes without a cuisine** lists every untagged recipe. Tap the suggestion (e.g. **Mexican?**) to use it, choose one from the list, or tick several and set them together. **Review and use all suggestions** shows the whole list before it changes anything.
 - **Tags** like *vegetarian*, *quick* or *holiday* can go on any recipe. Tap a tag to see everything with it.
 - **Favorites:** tap the heart. Favorites float to the top of every list, get a heart badge, and have their own tab.
 - **Most cooked:** the app counts how often you open each recipe. Opening the same one again within 2 minutes doesn't count twice. The Favorites tab has a separate **Most cooked** list. Tap its heart to make one a favorite, or **×** to take an accidental one off the list.
-- **Search** looks through titles, ingredients and tags.
+- **Search** looks through titles, ingredients, tags, cuisines and categories ("thai", "mexican soup").
 - **Cook mode:** tap **Start cooking**. You get big text, the screen stays on, and you can tick off ingredients and steps as you go. The **–/+** next to Ingredients scales the amounts.
 
 ### This Week's Recipes
@@ -144,13 +147,13 @@ A folder for what you're planning to cook this week. It's on Home (and in the si
 
 ## 6. Printing and PDFs
 
-- **Print one recipe:** tap the printer icon at the top of any recipe, or the **Print** button under it. The iPhone share sheet opens. Choose **Print** to use AirPrint, or **Save to Files**. The page is clean: no buttons or photos, and it shrinks to fit one page if it can. The app makes the PDF in the background as soon as you open a recipe. If it isn't ready yet, you get a **Print or save** button to tap once more.
-- **Print several:** tap **Select**, pick recipes, then tap the printer icon on the selection bar.
+- **Print one recipe:** tap the printer icon at the top of any recipe, or the **Print** button under it. The iPhone share sheet opens. Choose **Print** to use AirPrint, or **Save to Files**. The page is clean: no buttons or photos, and it shrinks to fit one page if it can. The quick print leaves out photos, so it's fast: the app starts making the PDF while you read the recipe, and it's usually ready before you tap. If it isn't, a progress bar shows what it's doing. In the rare case iPhone needs one more tap, you get a **Print or save** button.
+- **Print several:** tap **Select**, pick recipes, then tap the printer icon on the selection bar. A progress bar counts the recipes (“Laying out recipe 7 of 20…”), and **Stop** cancels.
 - **PDF options** (in a recipe's ⋯ menu): paper size, photo and file name.
 - **Any mix of recipes:** tap **Select** on any list and tick recipes. Your picks stay ticked while you move between categories and search. Then tap **Cookbook**.
-- **One tap:** go to **More → Make a cookbook** for a category, a subcategory, your favorites or everything.
+- **One tap:** go to **More → Make a cookbook** for a category, a subcategory, a cuisine, your favorites or everything. A cuisine page also has its own **Print** button.
 - Cookbooks get a cover you title yourself, a table of contents with page numbers, and recipes grouped by category. Optional divider pages start each category.
-- The layout uses a serif font on white paper with wide margins and ingredients beside the steps. You can leave out photos to save ink, and choose Letter or A4.
+- The layout uses a serif font on white paper with wide margins and ingredients beside the steps. Photos are off unless you turn them on (off is faster and saves ink); when on, they're shrunk for print. The app remembers your choice. Letter or A4.
 - On iPhone, tap **Share, save or print**, then **Print** or **Save to Files**.
 
 ## 7. Sync between your phone and computer

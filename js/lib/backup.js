@@ -1,5 +1,5 @@
 // Whole-collection backup as a single JSON file (photos included as data URLs).
-import { state, setState, rawDB, saveImage, getImageBlob, isLocalImage, saveCategories, saveSettings, uid, runCategoryMigration, syncHooks, opensOf, saveHistory } from '../store.js';
+import { state, setState, rawDB, saveImage, getImageBlob, isLocalImage, saveCategories, saveCuisines, saveSettings, uid, runCategoryMigration, syncHooks, opensOf, saveHistory } from '../store.js';
 import { CATEGORY_VERSION } from '../defaults.js';
 
 const blobToDataURL = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
@@ -28,7 +28,7 @@ export async function exportBackup(onProgress) {
       original_photos: (await Promise.all((r.original_photos || []).map(packImage))).filter(Boolean),
     });
   }
-  const data = { app: 'recipe-box', version: 1, categoryVersion: CATEGORY_VERSION, exported_at: new Date().toISOString(), categories: state.categories, settings: { paper: state.settings.paper, theme: state.settings.theme }, recipes,
+  const data = { app: 'recipe-box', version: 1, categoryVersion: CATEGORY_VERSION, exported_at: new Date().toISOString(), categories: state.categories, cuisines: state.cuisines, settings: { paper: state.settings.paper, theme: state.settings.theme }, recipes,
     // cooking history (past weeks of This Week's Recipes) and open counts from all devices
     history: state.history, opens: Object.fromEntries(state.recipes.map((r) => [r.id, opensOf(r.id)]).filter(([, o]) => o.n)) };
   return new Blob([JSON.stringify(data)], { type: 'application/json' });
@@ -60,6 +60,11 @@ export async function importBackup(data, mode, onProgress) {
       else for (const s of bc.subcategories || []) if (!mine.subcategories.some((x) => x.id === s.id)) mine.subcategories.push(s);
     }
     await saveCategories(cats);
+  }
+  if (data.cuisines?.length) {
+    const cu = mode === 'replace' ? [] : [...state.cuisines];
+    for (const c of data.cuisines) if (!cu.some((x) => x.id === c.id)) cu.push(c);
+    await saveCuisines(cu);
   }
   const byId = new Map(state.recipes.map((r) => [r.id, r]));
   const out = [...state.recipes];

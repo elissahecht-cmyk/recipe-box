@@ -1,9 +1,10 @@
 import { html, useState, useEffect, useRef, useMemo } from '../../vendor/preact-htm.js';
 import { Icon, CAT_ICONS } from '../icons.js';
-import { state, setState, useStore, saveSettings, getCategory, removeSamples, toast, mostCooked, hideFromMostCooked, MOST_COOKED_MIN, inThisWeek, opensOf, weeksPlanned, cookedScore } from '../store.js';
+import { state, setState, useStore, saveSettings, getCategory, removeSamples, toast, getCuisine, mostCooked, hideFromMostCooked, MOST_COOKED_MIN, inThisWeek, opensOf, weeksPlanned, cookedScore } from '../store.js';
 import { SyncChip } from './syncView.js';
 import { RecipeRow, RecipeTile, TopBar, Empty, catOf, Sheet } from '../ui.js';
 import { SubcategoryManager } from './subcats.js';
+import { CuisineStrip, CuisineFilter } from './cuisines.js';
 import { sortRecipes, searchRecipes, matchedIngredients } from '../lib/format.js';
 import { go } from '../router.js';
 import { openAdd, startSelecting } from '../actions.js';
@@ -65,6 +66,7 @@ export function Home() {
         <span class="cat-name">${c.name}</span>
       </a>`)}
     </div>
+    <${CuisineStrip} />
 
     ${favs.length > 0 && html`
       <div class="section-head"><h2>Favorites</h2><a href="#/favorites">See all</a></div>
@@ -81,14 +83,14 @@ export function Home() {
   </main>`;
 }
 
-function SortSelect({ value, onChange }) {
+export function SortSelect({ value, onChange }) {
   return html`<label><span class="sr">Sort</span><select value=${value} onChange=${(e) => onChange(e.target.value)}>
     <option value="az">A–Z</option><option value="new">Newest</option><option value="quick">Quickest</option>
   </select></label>`;
 }
 
 // Favorites first, with a little divider between hearts and everything else.
-function SortedList({ list, showCat }) {
+export function SortedList({ list, showCat }) {
   const favs = list.filter((r) => r.is_favorite);
   const rest = list.filter((r) => !r.is_favorite);
   return html`
@@ -102,14 +104,17 @@ function SelectButton() {
   return state.selecting ? null : html`<button class="text-btn" onClick=${startSelecting}>Select</button>`;
 }
 
-export function CategoryView({ id, sub }) {
+export function CategoryView({ id, sub, cu }) {
   const s = useStore();
   const cat = getCategory(id);
   const [sort, setSort] = useState('az');
   const [manage, setManage] = useState(false);
   if (!cat) return html`<main class="view"><${TopBar} title="Not found" /><${Empty} title="That category is gone">It may have been deleted.</${Empty}></main>`;
   const inCat = s.recipes.filter((r) => r.category === id);
-  const list = sortRecipes(sub ? inCat.filter((r) => r.subcategory === sub) : inCat, sort);
+  const inSub = sub ? inCat.filter((r) => r.subcategory === sub) : inCat;
+  const cuObj = cu ? getCuisine(cu) : null;
+  const list = sortRecipes(cuObj ? inSub.filter((r) => r.cuisine === cu) : inSub, sort);
+  const here = (q) => `/c/${id}${q.sub ? '/' + q.sub : ''}${q.cu ? '?cu=' + q.cu : ''}`;
   const subCount = (sid) => inCat.filter((r) => r.subcategory === sid).length;
   const subObj = cat.subcategories.find((x) => x.id === sub);
   return html`<main class="view" style=${`--c:${cat.color}`}>
@@ -120,13 +125,15 @@ export function CategoryView({ id, sub }) {
       <p>${inCat.length} recipe${inCat.length === 1 ? '' : 's'}${inCat.filter((r) => r.is_favorite).length ? ` · ${inCat.filter((r) => r.is_favorite).length} favorite${inCat.filter((r) => r.is_favorite).length === 1 ? '' : 's'}` : ''}</p>
     </div>
     <div class="chips">
-      ${cat.subcategories.length > 0 && html`<button class=${'chip' + (!sub ? ' on' : '')} onClick=${() => go(`/c/${id}`, { replace: true })}>All <span class="n">${inCat.length}</span></button>`}
-      ${cat.subcategories.map((x) => html`<button class=${'chip' + (sub === x.id ? ' on' : '')} onClick=${() => go(`/c/${id}/${x.id}`, { replace: true })}>${x.name} <span class="n">${subCount(x.id)}</span></button>`)}
+      ${cat.subcategories.length > 0 && html`<button class=${'chip' + (!sub ? ' on' : '')} onClick=${() => go(here({ cu }), { replace: true })}>All <span class="n">${inCat.length}</span></button>`}
+      ${cat.subcategories.map((x) => html`<button class=${'chip' + (sub === x.id ? ' on' : '')} onClick=${() => go(here({ sub: x.id, cu }), { replace: true })}>${x.name} <span class="n">${subCount(x.id)}</span></button>`)}
       <button class="chip chip-edit" onClick=${() => setManage(true)} aria-label="Edit subcategories"><${Icon} name="pencil" size=${14} /> ${cat.subcategories.length ? 'Edit' : 'Add subcategories'}</button>
     </div>
     <${Sheet} open=${manage} onClose=${() => setManage(false)} title=${`${cat.name} subcategories`}>${() => manage && html`<${SubcategoryManager} catId=${id} />`}</${Sheet}>
-    <div class="toolbar"><span>${subObj ? subObj.name : 'All'} · ${list.length}</span><${SortSelect} value=${sort} onChange=${setSort} /></div>
-    ${list.length ? html`<${SortedList} list=${list} />` : html`<${Empty} icon=${cat.icon} title="Nothing here yet">
+    <${CuisineFilter} recipes=${inSub} value=${cuObj ? cu : null} onChange=${(v) => go(here({ sub, cu: v }), { replace: true })} />
+    <div class="toolbar"><span>${cuObj ? cuObj.name + ' ' : ''}${subObj ? subObj.name : cuObj ? cat.name.toLowerCase() : 'All'} · ${list.length}</span><${SortSelect} value=${sort} onChange=${setSort} /></div>
+    ${list.length ? html`<${SortedList} list=${list} />` : cuObj ? html`<${Empty} icon="globe" title=${`No ${cuObj.name} ${(subObj || cat).name.toLowerCase()} yet`}>
+      <button class="btn ghost" onClick=${() => go(here({ sub }), { replace: true })}>Show every cuisine</button></${Empty}>` : html`<${Empty} icon=${cat.icon} title="Nothing here yet">
       <p>Recipes you file under ${subObj ? subObj.name : cat.name} will show up here.</p>
       <button class="btn primary" onClick=${() => openAdd({ category: id, subcategory: sub || null })}><${Icon} name="plus" /> Add one</button>
     </${Empty}>`}
@@ -180,7 +187,7 @@ export function SearchView() {
   const ref = useRef();
   useEffect(() => { setTimeout(() => ref.current?.focus(), 250); }, []);
   useEffect(() => { sessionStorage.setItem('q', q); }, [q]);
-  const results = useMemo(() => searchRecipes(s.recipes, q), [q, s.recipes]);
+  const results = useMemo(() => searchRecipes(s.recipes, q, s.cuisines, s.categories), [q, s.recipes, s.cuisines, s.categories]);
   const allTags = useMemo(() => {
     const m = new Map();
     s.recipes.forEach((r) => (r.tags || []).forEach((t) => t !== 'sample' && m.set(t, (m.get(t) || 0) + 1)));
@@ -190,7 +197,7 @@ export function SearchView() {
     <${TopBar} back=${false} title="Search" right=${results.length ? html`<${SelectButton} />` : null} />
     <div class="search-pill" style="margin-top:4px;color:var(--ink)">
       <${Icon} name="search" size=${20} />
-      <input ref=${ref} type="search" enterkeyhint="search" value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Title, ingredient, or tag" style="flex:1;border:0;outline:0;background:none;font-size:16px" />
+      <input ref=${ref} type="search" enterkeyhint="search" value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Title, ingredient, tag or cuisine" style="flex:1;border:0;outline:0;background:none;font-size:16px" />
       ${q && html`<button aria-label="Clear" onClick=${() => { setQ(''); ref.current?.focus(); }}><${Icon} name="x" size=${18} /></button>`}
     </div>
     ${!q && html`

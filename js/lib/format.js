@@ -135,7 +135,9 @@ export function sortRecipes(list, mode = 'az') {
   return [...list].sort((a, b) => (b.is_favorite ? 1 : 0) - (a.is_favorite ? 1 : 0) || by(a, b));
 }
 
-export function searchRecipes(recipes, q) {
+export function searchRecipes(recipes, q, cuisines = [], categories = []) {
+  const cuName = new Map(cuisines.map((c) => [c.id, c.name.toLowerCase()]));
+  const catName = new Map(categories.map((c) => [c.id, c.name.toLowerCase()]));
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return [];
   const scored = [];
@@ -143,11 +145,15 @@ export function searchRecipes(recipes, q) {
     const title = r.title.toLowerCase();
     const tags = (r.tags || []).join(' ').toLowerCase();
     const ings = (r.ingredients || []).map((i) => i.item).join(' ').toLowerCase();
+    const cu = cuName.get(r.cuisine) || '';
+    const cat = catName.get(r.category) || '';
     let score = 0, ok = true;
     for (const t of terms) {
       let s = 0;
       if (title.includes(t)) s += title.startsWith(t) ? 12 : 8;
       if (tags.includes(t)) s += 5;
+      if (cu && cu.includes(t)) s += 6;
+      if (t.length > 2 && cat && cat.includes(t)) s += 2;
       if (ings.includes(t)) s += 3;
       if (!s) { ok = false; break; }
       score += s;

@@ -14,6 +14,7 @@ import { parseRecipeHtml } from './webrecipe.js';
 import { fetchPage, keepImage, BlockedError } from './fetching.js';
 import { classifyText, linesToRecipe } from './textparse.js';
 import { guessCategory, guessSubcategory, domainOf } from './format.js';
+import { guessCuisine } from './cuisine.js';
 
 const KEY = 'importQueue';
 let loaded = false;
@@ -142,7 +143,7 @@ export async function fromHtml(item, htmlText, pageUrl) {
     const place = placeFor(item, draft);
     const hero = draft.hero_url ? await keepImage(draft.hero_url) : null;
     const { hero_url, _keywords, _suggestedTags, ...rest } = draft;
-    const saved = await saveRecipe({ ...rest, hero_image: hero, original_photos: [], tags: (_suggestedTags || []).slice(0, 3), category: place.category, subcategory: place.subcategory, is_favorite: false });
+    const saved = await saveRecipe({ ...rest, hero_image: hero, original_photos: [], tags: (_suggestedTags || []).slice(0, 3), category: place.category, subcategory: place.subcategory, is_favorite: false, cuisine: null, cuisine_suggestion: guessCuisine(rest, state.cuisines) });
     return { status: 'imported', recipeId: saved.id, title: saved.title, category: place.category, subcategory: place.subcategory, note: place.guessed ? 'Category guessed' : '' };
   }
   const missing = [!draft.title && 'title', !draft.ingredients.length && 'ingredients', !draft.steps.length && 'steps'].filter(Boolean);
@@ -189,7 +190,7 @@ export const queueRunning = () => active > 0;
 export async function fileDraft(item, draft, note = '') {
   const place = placeFor(item, draft);
   const { _keywords, _suggestedTags, _check, _sort, _pages, _scan, hero_url, ...rest } = draft;
-  const saved = await saveRecipe({ ...rest, hero_image: rest.hero_image || null, tags: rest.tags || [], category: place.category, subcategory: place.subcategory, is_favorite: false });
+  const saved = await saveRecipe({ ...rest, hero_image: rest.hero_image || null, tags: rest.tags || [], category: place.category, subcategory: place.subcategory, is_favorite: false, cuisine: null, cuisine_suggestion: guessCuisine(rest, state.cuisines) });
   return { status: 'imported', recipeId: saved.id, title: saved.title, category: place.category, subcategory: place.subcategory, draft: null, note: [note, place.guessed && 'category guessed'].filter(Boolean).join(' · ') };
 }
 

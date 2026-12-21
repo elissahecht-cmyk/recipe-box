@@ -21,6 +21,11 @@ export const DEFAULT_CATEGORIES = [
   { id: 'sauces-and-dressings', name: 'Sauces & Dressings', icon: 'sauces', color: '#7F9233', subcategories: sub('Dressings', 'Sauces', 'Condiments') },
 ];
 
+// Where the food comes from, separate from the category (what kind of dish it is).
+export const DEFAULT_CUISINES = ['Italian', 'Mexican', 'Thai', 'Indian', 'Greek', 'Japanese', 'Chinese', 'French', 'Middle Eastern', 'American', 'Korean', 'Vietnamese', 'Spanish', 'Moroccan'].map((name) => ({ id: slug(name), name }));
+// A recipe marked "no particular cuisine" (so it stops showing as untagged).
+export const NO_CUISINE = 'none';
+
 // Colors offered when creating a category
 export const CATEGORY_COLORS = ['#E0694B', '#5FA05C', '#9A5878', '#2E7F87', '#E58A33', '#B98E3E', '#D9A520', '#D9668C', '#4A88C4', '#7F9233', '#7A6BC2', '#C2523D', '#3E9C86', '#8C6A4F'];
 

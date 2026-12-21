@@ -27,7 +27,8 @@ export function ExportSheet() {
   const s = state;
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
-  const [photos, setPhotos] = useState(true);
+  const [photos, setPhotosState] = useState(!!state.settings.exportPhotos);
+  const setPhotos = (v) => { setPhotosState(v); saveSettings({ exportPhotos: v }); };
   const [dividers, setDividers] = useState(true);
   const [work, setWork] = useState(null);
   const [result, setResult] = useState(null);
@@ -78,7 +79,7 @@ export function ExportSheet() {
           <label class="field"><span class="label">Cookbook title</span><input class="input" value=${title} onInput=${(e) => setTitle(e.target.value)} style="font-family:var(--display);font-size:19px;font-weight:600" /></label>
           <label class="field"><span class="label">Subtitle <small>optional</small></span><input class="input" value=${subtitle} onInput=${(e) => setSubtitle(e.target.value)} placeholder="Dinner party · December 2026" /></label>`}
         <div class="card" style="padding:4px 14px">
-          <label class="toggle"><span>Include photos<small>Off saves ink</small></span><input type="checkbox" checked=${photos} onChange=${(e) => setPhotos(e.target.checked)} /></label>
+          <label class="toggle"><span>Include photos<small>Off is faster and saves ink</small></span><input type="checkbox" checked=${photos} onChange=${(e) => setPhotos(e.target.checked)} /></label>
           ${!single && html`<label class="toggle" style="border-top:1px solid var(--line)"><span>Category title pages<small>A divider page before each category</small></span><input type="checkbox" checked=${dividers} onChange=${(e) => setDividers(e.target.checked)} /></label>`}
           <div class="toggle" style="border-top:1px solid var(--line)"><span>Paper</span>
             <div class="seg" style="width:170px">${['letter', 'a4'].map((p) => html`<button class=${s.settings.paper === p ? 'on' : ''} onClick=${() => saveSettings({ paper: p })}>${p === 'a4' ? 'A4' : 'Letter'}</button>`)}</div>
