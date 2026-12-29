@@ -212,5 +212,22 @@ init().then(async () => { await startSync().catch((e) => console.warn('sync', e)
 });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW', e)));
+  // A new version takes over as soon as it's downloaded. The page then reloads once, so you
+  // see it right away — unless you're in the middle of editing a recipe, where you get a button instead.
+  let controlled = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!controlled) { controlled = true; return; } // the very first install needs no reload
+    if (reloading) return;
+    const editing = /^#\/(edit|new|review|add|desk)/.test(location.hash);
+    if (editing) { toast('A new version of the app is ready', { duration: 600000, action: { label: 'Reload', run: () => location.reload() } }); return; }
+    reloading = true;
+    location.reload();
+  });
+  addEventListener('load', () => navigator.serviceWorker.register('./sw.js').then((reg) => {
+    // a home-screen app on iPhone is usually resumed, not restarted, so check for a new version each time it comes back
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    setInterval(check, 30 * 60000);
+  }).catch((e) => console.warn('SW', e)));
 }

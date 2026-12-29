@@ -1,7 +1,7 @@
 // Recipe Box service worker: makes the app work offline.
 // Only this app's own files are cached. Requests to other sites (a recipe page
 // you asked to import) pass straight through and are never stored.
-const VERSION = 'rb-v10';
+const VERSION = 'rb-v11';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/main.js', 'js/store.js', 'js/router.js', 'js/ui.js', 'js/icons.js', 'js/defaults.js', 'js/actions.js', 'js/drafts.js',
@@ -25,7 +25,8 @@ const EXTRAS = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's own short-term cache, so a new version never mixes in old files
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
