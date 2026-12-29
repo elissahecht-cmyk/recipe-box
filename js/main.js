@@ -1,6 +1,6 @@
 import { html, render, useEffect, useState } from '../vendor/preact-htm.js';
 import { Icon } from './icons.js';
-import { state, setState, init, useStore, checkWeekReset, toast } from './store.js';
+import { state, setState, init, useStore, checkWeekReset, toast, sectionOf, usesNewSections } from './store.js';
 import { startSync } from './lib/sync.js';
 import { useRoute, go, lastNav, savedScroll, doneRestoring } from './router.js';
 import { Sheet, Dialog, Toast, Spinner, useWide } from './ui.js';
@@ -63,7 +63,7 @@ function TabBar({ path }) {
 function SideNav({ path }) {
   const s = useStore();
   const counts = {};
-  s.recipes.forEach((r) => { counts[r.category] = (counts[r.category] || 0) + 1; });
+  s.recipes.forEach((r) => { const c = sectionOf(r); counts[c] = (counts[c] || 0) + 1; });
   const link = (to, icon, label, on) => html`<a class=${'side-link' + (on ? ' on' : '')} href=${'#' + to} onClick=${(e) => { e.preventDefault(); go(to); }}><${Icon} name=${icon} size=${20} fill=${icon === 'heart' && on ? 'currentColor' : 'none'} /><span class="lbl">${label}</span></a>`;
   return html`<nav class="sidenav" aria-label="Main">
     <a class="side-brand" href="#/" onClick=${(e) => { e.preventDefault(); go('/'); }}><span class="side-logo"><${Icon} name="book" size=${20} /></span><span class="lbl">Recipe Box</span></a>
@@ -74,7 +74,8 @@ function SideNav({ path }) {
     ${link('/week', 'calendar', 'This Week’s Recipes', path.startsWith('/week'))}
     ${link('/favorites', 'heart', 'Favorites', path.startsWith('/favorites'))}
     ${link('/more', 'settings', 'More', path.startsWith('/more'))}
-    <div class="side-label lbl">Categories</div>
+    ${!usesNewSections() && html`<a class="side-cat side-switch" href="#/more/sections" onClick=${(e) => { e.preventDefault(); go('/more/sections'); }}><span class="dot"><${Icon} name="layers" size=${15} /></span><span class="grow lbl">Switch to the new sections</span></a>`}
+    <div class="side-label lbl">${usesNewSections() ? 'Sections' : 'Categories'}</div>
     ${s.categories.map((c) => html`<a class=${'side-cat' + (path.startsWith('/c/' + c.id) ? ' on' : '')} style=${`--c:${c.color}`} href=${'#/c/' + c.id} onClick=${(e) => { e.preventDefault(); go('/c/' + c.id); }}>
       <span class="dot"><${Icon} name=${c.icon} size=${15} /></span><span class="grow lbl">${c.name}</span><small class="lbl">${counts[c.id] || ''}</small></a>`)}
   </nav>`;

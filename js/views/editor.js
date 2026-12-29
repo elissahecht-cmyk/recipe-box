@@ -147,16 +147,17 @@ export function Editor({ initial, review, embedded = false, onDone, onCancel, sa
     goBack('/');
   };
   // Keyboard, for a computer: Enter (in a one-line box) or ⌘/Ctrl+Enter saves;
-  // Alt+1…9 picks the category, Alt+Shift+1…9 the subcategory.
+  // Alt+1…9 and Alt+0 pick the section (1st…10th), Alt+U Unsorted; Alt+Shift+1…9 the subcategory.
   const onKey = (e) => {
     if (!finePointer() || e.defaultPrevented) return;
     const t = e.target;
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); return; }
     if (e.key === 'Enter' && !e.shiftKey && !e.altKey && ((t.tagName === 'INPUT' && t.type !== 'file' && !t.closest('.tag-input')) || t.dataset.enterSaves)) { e.preventDefault(); save(); return; }
-    const d = /^Digit([1-9])$/.exec(e.code);
+    if (e.altKey && !e.shiftKey && e.code === 'KeyU' && !e.metaKey && !e.ctrlKey && s.categories.some((c) => c.id === 'unsorted')) { e.preventDefault(); set({ category: 'unsorted', subcategory: null }); return; }
+    const d = /^Digit([0-9])$/.exec(e.code);
     if (e.altKey && d && !e.metaKey && !e.ctrlKey) {
       e.preventDefault();
-      const i = +d[1] - 1;
+      const i = d[1] === '0' ? 9 : +d[1] - 1;
       if (e.shiftKey) { const sub = cat?.subcategories?.[i]; if (sub) set({ subcategory: r.subcategory === sub.id ? null : sub.id }); }
       else { const c = s.categories[i]; if (c) set({ category: c.id, subcategory: c.id === r.category ? r.subcategory : null }); }
     }
@@ -188,10 +189,10 @@ export function Editor({ initial, review, embedded = false, onDone, onCancel, sa
       <textarea class="input" rows=${autoRows(r.title, 26)} style="font-family:var(--display);font-size:21px;font-weight:600;resize:none;field-sizing:content" value=${r.title} onInput=${(e) => set({ title: e.target.value })} placeholder="Grandma's apple cake" data-enter-saves="1" data-autofocus="1" />
     </label>
 
-    <div class="field"><span class="label">Category <small class="kbd-hint">Alt+1…9 · subcategory Alt+Shift+1…9</small></span>
+    <div class="field"><span class="label">${s.categories.some((c) => c.id === 'unsorted') ? 'Section' : 'Category'} <small class="kbd-hint">Alt+1…9, 0${s.categories.some((c) => c.id === 'unsorted') ? ', U for Unsorted' : ''} · subcategory Alt+Shift+1…9</small></span>
       <div class="chip-pick" role="radiogroup" aria-label="Category">
         ${s.categories.map((c, i) => html`<button type="button" role="radio" aria-checked=${r.category === c.id} class=${'cpick' + (r.category === c.id ? ' on' : '')} style=${`--c:${c.color}`} onClick=${() => set({ category: c.id, subcategory: null })}>
-          <${Icon} name=${c.icon} size=${16} /> ${c.name}${i < 9 && html`<kbd class="kbd-hint">${i + 1}</kbd>`}</button>`)}
+          <${Icon} name=${c.icon} size=${16} /> ${c.name}${c.id === 'unsorted' ? html`<kbd class="kbd-hint">U</kbd>` : i < 10 && html`<kbd class="kbd-hint">${(i + 1) % 10}</kbd>`}</button>`)}
       </div>
       <div class="chip-pick sub" role="radiogroup" aria-label="Subcategory">
         ${(cat?.subcategories || []).map((x, i) => html`<button type="button" role="radio" aria-checked=${r.subcategory === x.id} class=${'cpick small' + (r.subcategory === x.id ? ' on' : '')} style=${`--c:${cat.color}`} onClick=${() => set({ subcategory: r.subcategory === x.id ? null : x.id })}>${x.name}${i < 9 && html`<kbd class="kbd-hint">⇧${i + 1}</kbd>`}</button>`)}

@@ -187,7 +187,8 @@ function Shortcuts() {
     ${row('Enter', 'Save the recipe and go to the next one (from any one-line box, or the title)')}
     ${row('⌘ Enter', 'Save and next, from anywhere — also adds what you pasted on the left')}
     ${row('Tab', 'Move through the fields; Shift+Tab goes back')}
-    ${row('Alt 1…9', 'Pick the category (in the order shown)')}
+    ${row('Alt 1…9, Alt 0', 'Pick the section, 1st to 10th, in the order shown')}
+    ${row('Alt U', 'Put it in Unsorted')}
     ${row('Alt ⇧ 1…9', 'Pick the subcategory')}
     ${row('Alt ↑ Alt ↓', 'Previous / next item in the queue (or J and K)')}
     ${row('Enter', 'With nothing selected: start editing the selected recipe')}

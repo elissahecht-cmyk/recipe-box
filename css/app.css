@@ -929,3 +929,4 @@ main.desk { min-height: 100vh; display: grid; grid-template-columns: 320px 340px
 .rv-why { color: var(--ink-3) !important; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-why b { color: #7247A8; font-weight: 700; }
 .sections-review .tl-select { max-width: 112px; }
+.side-switch { color: var(--accent) !important; font-weight: 700; }
