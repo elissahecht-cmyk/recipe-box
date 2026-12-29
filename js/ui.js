@@ -7,7 +7,7 @@ import { go } from './router.js';
 export function hash(s) { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
 
 export function catOf(r) {
-  return getCategory(r.category) || { id: 'none', name: 'Uncategorized', icon: 'bowl', color: '#8C6A4F', subcategories: [] };
+  return getCategory(r.category) || getCategory('unsorted') || { id: 'none', name: 'Uncategorized', icon: 'bowl', color: '#8C6A4F', subcategories: [] };
 }
 export function subName(r) {
   const c = getCategory(r.category);

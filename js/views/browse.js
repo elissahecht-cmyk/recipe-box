@@ -1,10 +1,11 @@
 import { html, useState, useEffect, useRef, useMemo } from '../../vendor/preact-htm.js';
 import { Icon, CAT_ICONS } from '../icons.js';
-import { state, setState, useStore, saveSettings, getCategory, removeSamples, toast, getCuisine, mostCooked, hideFromMostCooked, MOST_COOKED_MIN, inThisWeek, opensOf, weeksPlanned, cookedScore } from '../store.js';
+import { state, setState, useStore, saveSettings, getCategory, removeSamples, toast, getCuisine, sectionOf, usesNewSections, mostCooked, hideFromMostCooked, MOST_COOKED_MIN, inThisWeek, opensOf, weeksPlanned, cookedScore } from '../store.js';
 import { SyncChip } from './syncView.js';
 import { RecipeRow, RecipeTile, TopBar, Empty, catOf, Sheet } from '../ui.js';
 import { SubcategoryManager } from './subcats.js';
 import { CuisineStrip, CuisineFilter } from './cuisines.js';
+import { SectionsBanner } from './sections.js';
 import { sortRecipes, searchRecipes, matchedIngredients } from '../lib/format.js';
 import { go } from '../router.js';
 import { openAdd, startSelecting } from '../actions.js';
@@ -20,9 +21,9 @@ export function Home() {
   const s = state;
   const counts = useMemo(() => {
     const m = {};
-    for (const r of s.recipes) m[r.category] = (m[r.category] || 0) + 1;
+    for (const r of s.recipes) { const c = sectionOf(r); m[c] = (m[c] || 0) + 1; }
     return m;
-  }, [s.recipes]);
+  }, [s.recipes, s.categories]);
   const recent = useMemo(() => [...s.recipes].sort((a, b) => (b.date_added || '').localeCompare(a.date_added || '')).slice(0, 10), [s.recipes]);
   const favs = useMemo(() => sortRecipes(s.recipes.filter((r) => r.is_favorite)).slice(0, 10), [s.recipes]);
   const hasSamples = s.recipes.some((r) => r.id.startsWith('sample-'));
@@ -57,7 +58,8 @@ export function Home() {
       <div><b>Time for a backup?</b> ${s.sync?.account ? 'Your recipes sync between your devices, but a backup file is your own copy.' : 'Your recipes only live on this phone.'} Save a backup file to iCloud Drive or email it to yourself.</div>
     </button>`}
 
-    <div class="section-head"><h2>Categories</h2><a href="#/more/categories">Edit</a></div>
+    <${SectionsBanner} />
+    <div class="section-head"><h2>${usesNewSections() ? 'Sections' : 'Categories'}</h2><a href="#/more/categories">Edit</a></div>
     <div class="cat-grid">
       ${s.categories.map((c) => html`<a class="cat-tile" href=${'#/c/' + c.id} style=${`--c:${c.color}`}>
         <${Icon} name=${c.icon} size=${84} stroke=${1.3} class="ghost-icon" />
@@ -110,7 +112,7 @@ export function CategoryView({ id, sub, cu }) {
   const [sort, setSort] = useState('az');
   const [manage, setManage] = useState(false);
   if (!cat) return html`<main class="view"><${TopBar} title="Not found" /><${Empty} title="That category is gone">It may have been deleted.</${Empty}></main>`;
-  const inCat = s.recipes.filter((r) => r.category === id);
+  const inCat = s.recipes.filter((r) => sectionOf(r) === id);
   const inSub = sub ? inCat.filter((r) => r.subcategory === sub) : inCat;
   const cuObj = cu ? getCuisine(cu) : null;
   const list = sortRecipes(cuObj ? inSub.filter((r) => r.cuisine === cu) : inSub, sort);

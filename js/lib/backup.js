@@ -108,7 +108,7 @@ export async function importBackup(data, mode, onProgress) {
     syncHooks.meta?.('opens');
   }
   // a backup from before Bean Dishes moved under Mains gets the same move
-  if ((data.categoryVersion || 1) < CATEGORY_VERSION) await runCategoryMigration();
+  if ((data.categoryVersion || 1) < CATEGORY_VERSION && !state.categories.some((c) => c.id === 'unsorted')) await runCategoryMigration();
   await saveSettings({ samplesLoaded: true });
   return { added, updated, skipped };
 }

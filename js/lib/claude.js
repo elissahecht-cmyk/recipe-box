@@ -58,7 +58,7 @@ export function spend() {
   if (!s) return fresh;
   return s.month === month() ? { ...fresh, ...s } : { ...fresh, total: s.total || 0 };
 }
-function addSpend(usd, { recipe = false, opus = false } = {}) {
+export function addSpend(usd, { recipe = false, opus = false } = {}) {
   const s = spend();
   s.usd += usd; s.total = (s.total || 0) + usd;
   if (recipe) s.recipes += 1;

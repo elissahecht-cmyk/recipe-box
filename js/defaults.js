@@ -9,7 +9,25 @@ export function slug(s) {
 // Bump when the built-in category layout changes and existing boxes need moving.
 export const CATEGORY_VERSION = 2;
 
-export const DEFAULT_CATEGORIES = [
+// The sections a recipe box starts with (since the 2026-12 change). "Unsorted" is permanent:
+// anything without a clear home waits there, so no recipe is ever homeless.
+export const UNSORTED = 'unsorted';
+export const SECTIONS = [
+  { id: 'soup', name: 'Soup', icon: 'soup', color: '#E0694B', subcategories: [] },
+  { id: 'salads', name: 'Salads', icon: 'salad', color: '#5FA05C', subcategories: [] },
+  { id: 'vegetables', name: 'Vegetables', icon: 'sides', color: '#E58A33', subcategories: [] },
+  { id: 'beans', name: 'Beans', icon: 'beans', color: '#9A5878', subcategories: [] },
+  { id: 'tofu', name: 'Tofu', icon: 'tofu', color: '#B98E3E', subcategories: [] },
+  { id: 'pasta', name: 'Pasta', icon: 'pasta', color: '#D9A520', subcategories: [] },
+  { id: 'burgers', name: 'Burgers', icon: 'burger', color: '#C2523D', subcategories: [] },
+  { id: 'meat', name: 'Meat', icon: 'meat', color: '#8C4A3F', subcategories: [] },
+  { id: 'fish', name: 'Fish', icon: 'fish', color: '#4A88C4', subcategories: [] },
+  { id: 'sauces', name: 'Sauces', icon: 'sauces', color: '#7F9233', subcategories: [] },
+  { id: UNSORTED, name: 'Unsorted', icon: 'inbox', color: '#8A8079', subcategories: [] },
+];
+
+// The layout before the change (kept so old backups and boxes can be read and moved).
+export const OLD_CATEGORIES = [
   { id: 'soups', name: 'Soups', icon: 'soup', color: '#E0694B', subcategories: sub('Brothy', 'Creamy', 'Chowders') },
   { id: 'salads', name: 'Salads', icon: 'salad', color: '#5FA05C', subcategories: sub('Green', 'Grain', 'Slaws') },
   { id: 'mains', name: 'Mains', icon: 'mains', color: '#2E7F87', subcategories: sub('Chicken', 'Beef & Pork', 'Fish & Seafood', 'Vegetarian', 'Beans', 'Tofu', 'Pasta') },
@@ -20,6 +38,7 @@ export const DEFAULT_CATEGORIES = [
   { id: 'drinks', name: 'Drinks', icon: 'drinks', color: '#4A88C4', subcategories: sub('Coffee', 'Cocktails', 'Smoothies') },
   { id: 'sauces-and-dressings', name: 'Sauces & Dressings', icon: 'sauces', color: '#7F9233', subcategories: sub('Dressings', 'Sauces', 'Condiments') },
 ];
+export const DEFAULT_CATEGORIES = SECTIONS;
 
 // Where the food comes from, separate from the category (what kind of dish it is).
 export const DEFAULT_CUISINES = ['Italian', 'Mexican', 'Thai', 'Indian', 'Greek', 'Japanese', 'Chinese', 'French', 'Middle Eastern', 'American', 'Korean', 'Vietnamese', 'Spanish', 'Moroccan'].map((name) => ({ id: slug(name), name }));

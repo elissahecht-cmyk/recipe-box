@@ -1,6 +1,6 @@
 import { html, useState, useEffect, useMemo } from '../../vendor/preact-htm.js';
 import { Icon, CAT_ICONS } from '../icons.js';
-import { state, setState, saveCategories, saveSettings, removeSamples, reassignRecipes, toast } from '../store.js';
+import { state, setState, usesNewSections, sectionOf, savedSwitchBackup, saveCategories, saveSettings, removeSamples, reassignRecipes, toast } from '../store.js';
 import { TopBar, Sheet, Empty, RecipeRow, confirmDialog, Progress, catOf } from '../ui.js';
 import { CATEGORY_COLORS, slug } from '../defaults.js';
 import { exportBackup, readBackup, importBackup } from '../lib/backup.js';
@@ -41,7 +41,8 @@ export function More() {
 
     <div class="menu-label">Organize</div>
     <ul class="menu">
-      <${Item} icon="grid" c="#5FA05C" title="Categories & subcategories" sub=${`${s.categories.length} categories`} href="#/more/categories" />
+      <${Item} icon="grid" c="#5FA05C" title="Sections & subcategories" sub=${`${s.categories.length} sections`} href="#/more/categories" />
+      <${Item} icon="layers" c="#7A6BC2" title=${usesNewSections() ? 'Sort recipes with Claude' : 'Switch to the new sections'} sub=${usesNewSections() ? `${s.recipes.filter((r) => sectionOf(r) === 'unsorted').length} in Unsorted` : 'Backs up first · nothing is deleted'} href=${usesNewSections() ? '#/more/sections/sort' : '#/more/sections'} />
       <${Item} icon="globe" c="#8A5CC4" title="Cuisines" sub=${`${s.cuisines.length} cuisines · ${s.recipes.filter((r) => !r.cuisine).length} recipes untagged`} href="#/more/cuisines" />
     </ul>
 
@@ -141,12 +142,13 @@ function CategoryEditor({ cat, onClose }) {
     onClose();
   };
   const del = async () => {
+    if (cat.id === 'unsorted') return toast('Unsorted is permanent, so no recipe is ever without a section');
     const count = s.recipes.filter((r) => r.category === cat.id).length;
     const others = s.categories.filter((c) => c.id !== cat.id);
     if (!others.length) return toast('You need at least one category');
     let target = null;
     if (count) {
-      target = await confirmDialog({ title: `Move ${count} recipe${count === 1 ? '' : 's'} to…`, message: `Every recipe needs a category. Where should the recipes in ${cat.name} go?`, choices: others.map((c) => ({ label: c.name, value: c.id })) });
+      target = await confirmDialog({ title: `Move ${count} recipe${count === 1 ? '' : 's'} to…`, message: `Every recipe needs a section. Where should the recipes in ${cat.name} go?`, choices: [...others.filter((c) => c.id === 'unsorted'), ...others.filter((c) => c.id !== 'unsorted')].map((c) => ({ label: c.name, value: c.id })) });
       if (!target) return;
     } else if (!(await confirmDialog({ title: `Delete ${cat.name}?`, confirm: 'Delete', danger: true }))) return;
     if (target) await reassignRecipes(cat.id, null, target, null);
@@ -161,7 +163,7 @@ function CategoryEditor({ cat, onClose }) {
     <span class="label" style="font-weight:700;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2)">Icon</span>
     <div class="icon-pick">${Object.keys(CAT_ICONS).map((k) => html`<button class=${k === icon ? 'on' : ''} aria-label=${k} onClick=${() => setIcon(k)}><${Icon} name=${k} size=${24} /></button>`)}</div>
     <div class="btn-row">
-      ${!isNew && html`<button class="btn ghost" style="color:#C73E3E" onClick=${del}><${Icon} name="trash" size=${18} /> Delete</button>`}
+      ${!isNew && cat.id !== 'unsorted' && html`<button class="btn ghost" style="color:#C73E3E" onClick=${del}><${Icon} name="trash" size=${18} /> Delete</button>`}
       <button class="btn primary" onClick=${save}>${isNew ? 'Add category' : 'Save'}</button>
     </div>
   </div>`;
@@ -180,7 +182,7 @@ export function CategoriesManager() {
     await saveCategories(cats);
   };
   return html`<main class="view">
-    <${TopBar} back="/more" title="Categories" right=${html`<button class="text-btn" onClick=${() => setEditing({})}>+ New</button>`} />
+    <${TopBar} back="/more" title=${usesNewSections() ? 'Sections' : 'Categories'} right=${html`<button class="text-btn" onClick=${() => setEditing({})}>+ New</button>`} />
     <p class="hint" style="margin:4px 4px 14px">Tap a category to rename it or change its icon and color. Tap its subcategories to add, rename, reorder or delete them.</p>
     ${s.categories.map((c, i) => html`<div class="cm-cat" style=${`--c:${c.color}`} key=${c.id}>
       <div class="cm-head">
@@ -203,6 +205,33 @@ export function CategoriesManager() {
       ${(close) => editing && html`<${CategoryEditor} cat=${editing} onClose=${close} />`}
     </${Sheet}>
   </main>`;
+}
+
+// ---------------- the backup made before the new sections ----------------
+function SwitchBackupCard() {
+  const [b, setB] = useState(null);
+  const [busy, setBusy] = useState(null);
+  useEffect(() => { savedSwitchBackup().then(setB); }, []);
+  if (!b) return null;
+  const save = async () => { const r = await shareOrDownload(b.blob, b.name); if (r !== 'cancelled') toast('Backup copy saved'); };
+  const restore = async () => {
+    if (!(await confirmDialog({ title: 'Go back to before the new sections?', message: `Everything is replaced by this backup: your ${b.count} recipes in your old categories, as they were on ${new Date(b.at).toLocaleString()}. Changes made since then are lost.`, confirm: 'Restore it', danger: true }))) return;
+    setBusy({ label: 'Restoring…', p: 0 });
+    try {
+      const data = JSON.parse(await b.blob.text());
+      const r = await importBackup(data, 'replace', (p) => setBusy({ label: 'Restoring…', p }));
+      toast(`Restored ${r.added + r.updated} recipes`, { duration: 4000 });
+    } catch (e) { toast('Restore failed: ' + e.message); }
+    setBusy(null);
+  };
+  return html`<div class="card">
+    <h3>Backup from before the new sections</h3>
+    <p>${b.count} recipes, made ${new Date(b.at).toLocaleString()}. Kept inside the app.</p>
+    ${busy ? html`<${Progress} value=${busy.p} label=${busy.label} />` : html`<div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn ghost" onClick=${save}><${Icon} name="download" size=${18} /> Save a copy to Files</button>
+      <button class="btn ghost" onClick=${restore}><${Icon} name="upload" size=${18} /> Restore it</button>
+    </div>`}
+  </div>`;
 }
 
 // ---------------- backup ----------------
@@ -254,6 +283,7 @@ export function BackupView() {
         : html`<button class="btn primary block" onClick=${doExport}><${Icon} name="download" /> Create backup</button>`}
       <p class="hint" style="margin:10px 0 0">Last backup: ${s.settings.lastBackup ? new Date(s.settings.lastBackup).toLocaleString() : 'never'}</p>
     </div>
+    <${SwitchBackupCard} />
     <div class="card">
       <h3>Restore from a backup</h3>
       <p>Choose a <code>recipe-box-backup-….json</code> file. You can add it to what's here, or replace everything.</p>

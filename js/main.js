@@ -21,6 +21,7 @@ import { claudeReady } from './lib/claude.js';
 import { More, CategoriesManager, BackupView, ExportPresets, AboutView, SelectionView } from './views/more.js';
 import { ExportSheet } from './views/exportSheet.js';
 import { CuisineView, CuisineManager, CuisineTagger } from './views/cuisines.js';
+import { SectionsSwitch, SortWithClaude, SectionsReview } from './views/sections.js';
 import { PrintButton } from './views/printButton.js';
 import { stopSelecting, openExport } from './actions.js';
 
@@ -141,6 +142,7 @@ function Screen({ route }) {
     case 'add': return b === 'url' ? html`<${UrlImport} />` : b === 'sort' ? html`<${LineSorter} />` : b === 'camera' ? html`<${CameraView} />` : b === 'queue' ? html`<${QueueView} />` : html`<${PhotoImport} />`;
     case 'more':
       if (b === 'cuisines') return c === 'tag' ? html`<${CuisineTagger} />` : html`<${CuisineManager} />`;
+      if (b === 'sections') return c === 'sort' ? html`<${SortWithClaude} />` : c === 'review' ? html`<${SectionsReview} />` : html`<${SectionsSwitch} />`;
       if (b === 'categories') return html`<${CategoriesManager} />`;
       if (b === 'backup') return html`<${BackupView} />`;
       if (b === 'export') return html`<${ExportPresets} />`;

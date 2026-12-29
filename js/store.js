@@ -3,7 +3,8 @@
 //   images   – photo blobs (hero images, original scans)
 //   meta     – categories, settings
 import { useEffect, useReducer } from '../vendor/preact-htm.js';
-import { DEFAULT_CATEGORIES, DEFAULT_CUISINES, NO_CUISINE, SAMPLE_RECIPES, CATEGORY_VERSION, slug } from './defaults.js';
+import { DEFAULT_CATEGORIES, DEFAULT_CUISINES, NO_CUISINE, SAMPLE_RECIPES, CATEGORY_VERSION, UNSORTED, OLD_CATEGORIES, slug } from './defaults.js';
+import { planSwitch, isNewLayout } from './lib/sections.js';
 
 const DB_NAME = 'recipe-box';
 let dbp;
@@ -120,8 +121,13 @@ export async function init() {
     await idb.put('meta', { key: 'settings', value: s });
   }
   if (!s.samplesLoaded) {
-    for (const r of SAMPLE_RECIPES) await idb.put('recipes', r);
-    list = [...recipes, ...SAMPLE_RECIPES];
+    let samples = SAMPLE_RECIPES;
+    if (isNewLayout(categories)) {
+      const plan = new Map(planSwitch(OLD_CATEGORIES, samples).moves.map((m) => [m.id, m]));
+      samples = samples.map((r) => ({ ...r, category: plan.get(r.id).to, subcategory: null }));
+    }
+    for (const r of samples) await idb.put('recipes', r);
+    list = [...list, ...samples];
     s.samplesLoaded = true;
     await idb.put('meta', { key: 'settings', value: s });
   }
@@ -176,6 +182,65 @@ export async function runCategoryMigration() {
   const m = await migrateCategories(state.categories, state.recipes);
   setState({ categories: m.categories, recipes: m.recipes });
   return m.report;
+}
+
+// ---------- the new sections (Soup, Salads, Vegetables … Unsorted) ----------
+export const BACKUP_KEY = 'backup-before-sections';
+export const usesNewSections = () => isNewLayout(state.categories);
+// A recipe whose section no longer exists counts as Unsorted, so nothing is ever homeless.
+export const sectionOf = (r) => (getCategory(r.category) ? r.category : UNSORTED);
+export async function savedSwitchBackup() { return idb.get('meta', BACKUP_KEY); }
+
+// Step 1 + 2 of the switch: a full backup first (kept in the app, checked by reading it back),
+// then every recipe moves to its new section. Recipes are counted in storage before and after.
+export async function switchSections({ onProgress = () => {} } = {}) {
+  const stored = await idb.all('recipes');
+  const before = stored.length;
+  const beforeIds = new Set(stored.map((r) => r.id));
+  const { exportBackup } = await import('./lib/backup.js');
+  const blob = await exportBackup((p) => onProgress('Backing up your recipes and photos…', p * 0.6));
+  const at = new Date().toISOString();
+  const name = `recipe-box-backup-before-new-sections-${at.slice(0, 10)}.json`;
+  await idb.put('meta', { key: BACKUP_KEY, blob, at, name, count: before, categories: state.categories });
+  // read it back: the backup must hold every recipe before anything moves
+  const check = await idb.get('meta', BACKUP_KEY);
+  const inBackup = JSON.parse(await check.blob.text()).recipes.length;
+  if (inBackup !== before) throw new Error(`The backup holds ${inBackup} recipes but you have ${before}, so nothing was moved.`);
+  onProgress('Moving recipes to their new sections…', 0.62);
+  const plan = planSwitch(state.categories, stored);
+  const byId = new Map(stored.map((r) => [r.id, r]));
+  const updated = new Map();
+  for (let i = 0; i < plan.moves.length; i++) {
+    const m = plan.moves[i];
+    const r = byId.get(m.id);
+    if (r.category === m.to && (r.subcategory || null) === m.toSub) continue;
+    updated.set(r.id, await putRecipe({ ...r, category: m.to, subcategory: m.toSub }));
+    if (i % 20 === 0) onProgress('Moving recipes to their new sections…', 0.62 + 0.33 * (i / plan.moves.length));
+  }
+  await saveCategories(plan.categories);
+  const after = await idb.all('recipes');
+  const missing = [...beforeIds].filter((id) => !after.some((r) => r.id === id));
+  const report = { at, before, after: after.length, missing, moves: plan.moves, backupName: name };
+  await idb.put('meta', { key: 'sectionSwitch', value: report });
+  setState({ recipes: state.recipes.map((r) => updated.get(r.id) || r) });
+  await saveSettings({ lastBackup: at });
+  onProgress('Done', 1);
+  return report;
+}
+export async function lastSwitchReport() { return (await idb.get('meta', 'sectionSwitch'))?.value || null; }
+
+// Move recipes to a section. Only the section changes (the subcategory is cleared,
+// since it belonged to the old section). Each moved recipe syncs.
+export async function setSection(ids, catId, sub = null) {
+  if (!getCategory(catId)) return 0;
+  const want = new Set(ids);
+  const changed = new Map();
+  for (const r of state.recipes) {
+    if (!want.has(r.id) || (r.category === catId && (!sub || r.subcategory === sub))) continue;
+    changed.set(r.id, await putRecipe({ ...r, category: catId, subcategory: sub }));
+  }
+  if (changed.size) setState({ recipes: state.recipes.map((r) => changed.get(r.id) || r) });
+  return changed.size;
 }
 
 // ---------- recipes ----------

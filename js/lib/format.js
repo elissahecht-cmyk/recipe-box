@@ -170,6 +170,17 @@ export function matchedIngredients(r, q) {
 }
 
 const CAT_HINTS = [
+  // the new sections (checked first; a box only uses the ones it has)
+  ['soup', /\b(soup|chowder|bisque|stew|broth|gazpacho|minestrone|pho|ramen soup|chili|pozole|gumbo)\b/i],
+  ['salads', /\b(salad|slaw)\b/i],
+  ['burgers', /\b(burgers?|sliders?)\b/i],
+  ['pasta', /\b(pasta|spaghetti|linguine|penne|rigatoni|fettuccine|lasagna|macaroni|mac and cheese|orzo|gnocchi|noodles?|ramen|udon|soba|lo mein|pad thai|ziti|tortellini|ravioli|bucatini|orecchiette|pappardelle)\b/i],
+  ['sauces', /\b(dressing|vinaigrette|sauce|salsa|pesto|aioli|gravy|marinade|chutney|relish|dip|hummus|condiment)\b/i],
+  ['tofu', /\b(tofu|tempeh|seitan)\b/i],
+  ['fish', /\b(salmon|tuna|cod|halibut|shrimp|prawns?|scallops?|fish|tilapia|trout|mussels|clams|crab|lobster|seafood|sea bass|snapper|mahi)\b/i],
+  ['meat', /\b(chicken|beef|pork|lamb|steak|turkey|sausages?|bacon|meatballs?|meatloaf|brisket|ribs|carnitas|ham|chops?|duck)\b/i],
+  ['beans', /\b(beans?|lentils?|chickpeas?|dal|dhal|black-eyed|cannellini|pinto|edamame)\b/i],
+  ['vegetables', /\b(vegetables?|veggies?|cauliflower|broccoli|carrots?|potato(es)?|squash|eggplant|zucchini|greens|brussels|asparagus|mushrooms?|cabbage|beets?|kale|green beans|sweet potato(es)?|corn|peppers?|spinach)\b/i],
   ['soups', /\b(soup|chowder|bisque|stew|broth|gazpacho|minestrone|pho|ramen|chili)\b/i],
   ['salads', /\b(salad|slaw|vinaigrette salad)\b/i],
   ['drinks', /\b(latte|coffee|espresso|cocktail|smoothie|lemonade|tea|punch|spritz|margarita|martini|negroni|drink|shake|cider)\b/i],
@@ -183,7 +194,8 @@ export function guessCategory(r, categories) {
   const text = [r.title, ...(r.tags || []), r._keywords || ''].join(' ');
   const ids = new Set(categories.map((c) => c.id));
   for (const [id, re] of CAT_HINTS) if (ids.has(id) && re.test(text)) return id;
-  // beans, lentils and tofu main dishes live under Mains (Beans / Tofu)
+  if (ids.has('unsorted')) return 'unsorted'; // no clear section: it waits in Unsorted
+  // old layout: beans, lentils and tofu main dishes live under Mains (Beans / Tofu)
   return ids.has('mains') ? 'mains' : categories[0]?.id;
 }
 export function guessSubcategory(r, cat) {
