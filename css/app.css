@@ -930,3 +930,6 @@ main.desk { min-height: 100vh; display: grid; grid-template-columns: 320px 340px
 .rv-why b { color: #7247A8; font-weight: 700; }
 .sections-review .tl-select { max-width: 112px; }
 .side-switch { color: var(--accent) !important; font-weight: 700; }
+.unsorted-panel .sw-card .btn.block + .btn.block { margin-top: 8px; }
+.unsorted-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0 6px; padding: 8px 10px; border-radius: 14px; background: color-mix(in srgb, #8A8079 12%, var(--card)); font-size: 14px; color: var(--ink-2); }
+.unsorted-notice > span { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 auto; }

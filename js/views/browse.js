@@ -5,7 +5,7 @@ import { SyncChip } from './syncView.js';
 import { RecipeRow, RecipeTile, TopBar, Empty, catOf, Sheet } from '../ui.js';
 import { SubcategoryManager } from './subcats.js';
 import { CuisineStrip, CuisineFilter } from './cuisines.js';
-import { SectionsBanner } from './sections.js';
+import { SectionsBanner, UnsortedPanel } from './sections.js';
 import { sortRecipes, searchRecipes, matchedIngredients } from '../lib/format.js';
 import { go } from '../router.js';
 import { openAdd, startSelecting } from '../actions.js';
@@ -132,13 +132,14 @@ export function CategoryView({ id, sub, cu }) {
       <button class="chip chip-edit" onClick=${() => setManage(true)} aria-label="Edit subcategories"><${Icon} name="pencil" size=${14} /> ${cat.subcategories.length ? 'Edit' : 'Add subcategories'}</button>
     </div>
     <${Sheet} open=${manage} onClose=${() => setManage(false)} title=${`${cat.name} subcategories`}>${() => manage && html`<${SubcategoryManager} catId=${id} />`}</${Sheet}>
+    ${id === 'unsorted' && usesNewSections() ? html`<${UnsortedPanel} list=${list} />` : html`
     <${CuisineFilter} recipes=${inSub} value=${cuObj ? cu : null} onChange=${(v) => go(here({ sub, cu: v }), { replace: true })} />
     <div class="toolbar"><span>${cuObj ? cuObj.name + ' ' : ''}${subObj ? subObj.name : cuObj ? cat.name.toLowerCase() : 'All'} · ${list.length}</span><${SortSelect} value=${sort} onChange=${setSort} /></div>
     ${list.length ? html`<${SortedList} list=${list} />` : cuObj ? html`<${Empty} icon="globe" title=${`No ${cuObj.name} ${(subObj || cat).name.toLowerCase()} yet`}>
       <button class="btn ghost" onClick=${() => go(here({ sub }), { replace: true })}>Show every cuisine</button></${Empty}>` : html`<${Empty} icon=${cat.icon} title="Nothing here yet">
       <p>Recipes you file under ${subObj ? subObj.name : cat.name} will show up here.</p>
       <button class="btn primary" onClick=${() => openAdd({ category: id, subcategory: sub || null })}><${Icon} name="plus" /> Add one</button>
-    </${Empty}>`}
+    </${Empty}>`}`}
   </main>`;
 }
 

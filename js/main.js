@@ -143,7 +143,7 @@ function Screen({ route }) {
     case 'add': return b === 'url' ? html`<${UrlImport} />` : b === 'sort' ? html`<${LineSorter} />` : b === 'camera' ? html`<${CameraView} />` : b === 'queue' ? html`<${QueueView} />` : html`<${PhotoImport} />`;
     case 'more':
       if (b === 'cuisines') return c === 'tag' ? html`<${CuisineTagger} />` : html`<${CuisineManager} />`;
-      if (b === 'sections') return c === 'sort' ? html`<${SortWithClaude} />` : c === 'review' ? html`<${SectionsReview} />` : html`<${SectionsSwitch} />`;
+      if (b === 'sections') return c === 'sort' ? html`<${SortWithClaude} only=${route.query.get('only')} />` : c === 'review' ? html`<${SectionsReview} />` : html`<${SectionsSwitch} />`;
       if (b === 'categories') return html`<${CategoriesManager} />`;
       if (b === 'backup') return html`<${BackupView} />`;
       if (b === 'export') return html`<${ExportPresets} />`;

@@ -8,6 +8,8 @@ import { go } from '../router.js';
 import { shareOrDownload } from './exportSheet.js';
 import { claudeSettings, money } from '../lib/claude.js';
 import { estimate, loadRun, startRun, continueRun, undoRun, clearRun, SORT_MODEL } from '../lib/aisort.js';
+import { guessCategory } from '../lib/format.js';
+import { RecipeRow } from '../ui.js';
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const catName = (id) => state.categories.find((c) => c.id === id)?.name || id;
@@ -100,9 +102,9 @@ export function SectionsSwitch() {
 }
 
 // #/more/sections/sort
-export function SortWithClaude() {
+export function SortWithClaude({ only } = {}) {
   const s = useStore();
-  const [scope, setScope] = useState('all');
+  const [scope, setScope] = useState(only === 'unsorted' ? 'unsorted' : 'all');
   const [run, setRun] = useState(undefined);
   const [prog, setProg] = useState(null);
   const [err, setErr] = useState('');
@@ -219,4 +221,86 @@ export function SectionsReview() {
       <button class="text-btn" onClick=${() => setPicked(new Set())}>Clear</button>
     </div>`}
   </main>`;
+}
+
+// ---------- filing Unsorted recipes, right where they are ----------
+// A suggestion comes from Claude's last sort if it had a guess, otherwise from the free
+// on-device keyword check (title and tags). It's only ever a button: nothing moves until you tap.
+function suggestionFor(r, run) {
+  const d = run?.done?.[r.id];
+  if (d?.guess && state.categories.some((c) => c.id === d.guess)) return { id: d.guess, why: d.why, by: 'Claude' };
+  const g = guessCategory(r, state.categories);
+  return g && g !== UNSORTED ? { id: g, why: '', by: 'title' } : null;
+}
+
+// The Unsorted section page: every waiting recipe with a one-tap suggestion, a section menu and multi-select.
+export function UnsortedPanel({ list }) {
+  const s = useStore();
+  const [run, setRun] = useState(null);
+  const [picked, setPicked] = useState(new Set());
+  const [bulk, setBulk] = useState('');
+  useEffect(() => { loadRun().then(setRun); }, []);
+  const rows = useMemo(() => list.map((r) => ({ r, sug: suggestionFor(r, run) })), [list, run, s.categories]);
+  const withSug = rows.filter((x) => x.sug);
+  const est = useMemo(() => estimate(list), [list]);
+  const hasKey = !!claudeSettings().key;
+  const sections = s.categories.filter((c) => c.id !== UNSORTED);
+  const toggle = (id) => { const n = new Set(picked); n.has(id) ? n.delete(id) : n.add(id); setPicked(n); };
+  const move = async (ids, to) => {
+    const n = await setSection(ids, to);
+    setPicked(new Set([...picked].filter((x) => !ids.includes(x))));
+    if (n) toast(`Moved ${plural(n, 'recipe')} to ${catName(to)}`, { action: { label: 'Undo', run: () => setSection(ids, UNSORTED) } });
+  };
+  const useAll = async () => {
+    const lines = withSug.map((x) => `${x.r.title} → ${catName(x.sug.id)}`);
+    if (!(await confirmDialog({ title: `Use all ${withSug.length} suggestions?`, message: lines.slice(0, 14).join('\n') + (lines.length > 14 ? `\n…and ${lines.length - 14} more` : ''), confirm: 'Move them' }))) return;
+    const by = {};
+    for (const x of withSug) (by[x.sug.id] = by[x.sug.id] || []).push(x.r.id);
+    let n = 0;
+    for (const [to, ids] of Object.entries(by)) n += await setSection(ids, to);
+    toast(`Filed ${plural(n, 'recipe')}`);
+  };
+  if (!list.length) return html`<${Empty} icon="check" title="Nothing waiting">Every recipe has a section.</${Empty}>`;
+  const options = sections.map((c) => html`<option value=${c.id}>${c.name}</option>`);
+  return html`<div class="unsorted-panel">
+    <div class="card sw-card">
+      <h3>${plural(list.length, 'recipe')} waiting for a section</h3>
+      <p class="hint">Tap a suggestion to file a recipe, pick a section from its menu, or tick several and move them together. Nothing moves until you tap.</p>
+      ${hasKey
+        ? html`<button class="btn primary block" onClick=${() => go('/more/sections/sort?only=unsorted')}><${Icon} name="sparkle" /> Sort these with Claude · about ${money(est.usd)}</button>`
+        : html`<a class="btn ghost block" href="#/more/claude"><${Icon} name="sparkle" /> To let Claude sort them, add your key in Reading photos & PDFs</a>`}
+      ${withSug.length > 1 && html`<button class="btn ghost block" onClick=${useAll}><${Icon} name="wand" size=${18} /> Review and use all ${withSug.length} suggestions</button>`}
+    </div>
+    <ul class="tag-list">${rows.map(({ r, sug }) => html`<li key=${r.id} class=${picked.has(r.id) ? 'on' : ''}>
+      <button class=${'check' + (picked.has(r.id) ? ' on' : '')} role="checkbox" aria-checked=${picked.has(r.id)} aria-label=${'Select ' + r.title} onClick=${() => toggle(r.id)}><${Icon} name="check" size=${15} stroke=${3} /></button>
+      <div class="grow"><a class="tl-title" href=${'#/r/' + r.id}>${r.title}</a>
+        <small class="rv-why">${sug ? (sug.by === 'Claude' ? `Claude's guess${sug.why ? ': ' + sug.why : ''}` : 'Suggested from the title') : 'No suggestion: pick a section'}</small></div>
+      <div class="tl-actions">
+        ${sug && html`<button class="btn small guess-btn" onClick=${() => move([r.id], sug.id)}>${catName(sug.id)}?</button>`}
+        <select class="tl-select" aria-label=${'Section for ' + r.title} value="" onChange=${(e) => { const v = e.target.value; e.target.value = ''; if (v) move([r.id], v); }}><option value="">${sug ? 'Other…' : 'Choose…'}</option>${options}</select>
+      </div>
+    </li>`)}</ul>
+    <div style="height:80px" />
+    ${picked.size > 0 && html`<div class="bulk-bar">
+      <b>${picked.size} selected</b>
+      <select value=${bulk} onChange=${(e) => setBulk(e.target.value)} aria-label="Section for the selected recipes"><option value="">Move to…</option>${options}</select>
+      <button class="btn primary small" disabled=${!bulk} onClick=${() => { move([...picked], bulk); setBulk(''); }}>Move</button>
+      <button class="text-btn" onClick=${() => setPicked(new Set())}>Clear</button>
+    </div>`}
+  </div>`;
+}
+
+// On a recipe that's still in Unsorted: file it from right here.
+export function UnsortedNotice({ recipe }) {
+  const s = useStore();
+  const [run, setRun] = useState(null);
+  useEffect(() => { loadRun().then(setRun); }, []);
+  if (!usesNewSections() || sectionOf(recipe) !== UNSORTED) return null;
+  const sug = suggestionFor(recipe, run);
+  const move = async (to) => { if (to && (await setSection([recipe.id], to))) toast(`Moved to ${catName(to)}`, { action: { label: 'Undo', run: () => setSection([recipe.id], UNSORTED) } }); };
+  return html`<div class="unsorted-notice">
+    <span><${Icon} name="inbox" size=${18} /> In <b>Unsorted</b>. File it:</span>
+    ${sug && html`<button class="btn small guess-btn" onClick=${() => move(sug.id)}>${catName(sug.id)}?</button>`}
+    <select class="tl-select" aria-label="Section for this recipe" value="" onChange=${(e) => { const v = e.target.value; e.target.value = ''; move(v); }}><option value="">${sug ? 'Other…' : 'Choose…'}</option>${s.categories.filter((c) => c.id !== UNSORTED).map((c) => html`<option value=${c.id}>${c.name}</option>`)}</select>
+  </div>`;
 }

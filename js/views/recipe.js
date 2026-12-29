@@ -6,6 +6,7 @@ import { prettyAmount, scaleAmount, formatMinutes, servingsNumber, domainOf } fr
 import { go } from '../router.js';
 import { openExport, openViewer } from '../actions.js';
 import { PrintButton } from './printButton.js';
+import { UnsortedNotice } from './sections.js';
 import { WeekButton } from '../ui.js';
 
 const SCALES = [0.25, 0.5, 1, 1.5, 2, 3, 4];
@@ -56,6 +57,7 @@ export function RecipeView({ id }) {
         <a href=${'#/c/' + cat.id}><${Icon} name=${cat.icon} size=${15} /></a>
         <a href=${'#/c/' + cat.id}>${cat.name}</a>${sub && html`<span>·</span><a href=${`#/c/${cat.id}/${r.subcategory}`}>${sub}</a>`}${getCuisine(r.cuisine) && html`<span>·</span><a class="crumb-cuisine" href=${'#/cu/' + r.cuisine}><${Icon} name="globe" size=${14} /> ${getCuisine(r.cuisine).name}</a>`}
       </div>
+      <${UnsortedNotice} recipe=${r} />
       <h1>${r.title}</h1>
       ${r.author && html`<p class="byline">By ${r.author}</p>`}
       ${r.tags?.length > 0 && html`<div class="tags" style="margin-top:12px">${r.tags.map((t) => html`<button class="tag" onClick=${() => { sessionStorage.setItem('q', t); go('/search'); }}>${t}</button>`)}</div>`}
